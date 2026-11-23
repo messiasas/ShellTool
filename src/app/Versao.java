@@ -1,5 +1,5 @@
 package app;
 
 public class Versao {
-    public static final String ATUAL = "1.0.7";
+    public static final String ATUAL = "1.0.8";
 }

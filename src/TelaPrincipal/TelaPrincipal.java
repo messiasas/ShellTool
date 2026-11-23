@@ -277,10 +277,6 @@ public class TelaPrincipal extends JFrame{
         campoBusca.setToolTipText("Filters by name, description or command in all notebooks of this platform."
                 + " Several words = tests containing all of them. Esc clears.");
         painelBusca.add(campoBusca, BorderLayout.CENTER);
-        JButton botaoLimparBusca = new JButton("X");
-        botaoLimparBusca.setToolTipText("Clear search");
-        botaoLimparBusca.setMargin(new Insets(2, 6, 2, 6));
-        painelBusca.add(botaoLimparBusca, BorderLayout.EAST);
 
         JPanel painelFiltros = new JPanel(new BorderLayout(0, 6));
         painelFiltros.add(painelCaderno, BorderLayout.NORTH);
@@ -317,10 +313,6 @@ public class TelaPrincipal extends JFrame{
                 listaComandos.setSelectedIndex(0);
                 listaComandos.requestFocusInWindow();
             }
-        });
-        botaoLimparBusca.addActionListener(e -> {
-            campoBusca.setText("");
-            campoBusca.requestFocusInWindow();
         });
 
         JPanel painelLista = new JPanel(new BorderLayout(0, 4));
