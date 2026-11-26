@@ -381,6 +381,7 @@ public class TelaPrincipal extends JFrame{
         areaRetorno = new JTextArea();
         areaRetorno.setEditable(false);
         areaRetorno.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        aplicarEstiloTerminal(areaRetorno);
         JScrollPane scrollRetorno = new JScrollPane(areaRetorno);
         painelRetorno.add(scrollRetorno, BorderLayout.CENTER);
 
@@ -732,6 +733,14 @@ public class TelaPrincipal extends JFrame{
 
     private boolean emExecucao() {
         return coletor.emAndamento() || adbEmAndamento;
+    }
+
+    private static void aplicarEstiloTerminal(JTextArea area) {
+        area.setBackground(Color.BLACK);
+        area.setForeground(Color.WHITE);
+        area.setCaretColor(Color.WHITE);
+        area.setSelectionColor(new Color(80, 80, 80));
+        area.setSelectedTextColor(Color.WHITE);
     }
 
     private JPanel criarPainelResultados() {
@@ -1406,6 +1415,7 @@ public class TelaPrincipal extends JFrame{
         JTextArea areaSaida = new JTextArea(r.getSaida(), 18, 80);
         areaSaida.setEditable(false);
         areaSaida.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        aplicarEstiloTerminal(areaSaida);
         areaSaida.setCaretPosition(0);
 
         JPanel painel = new JPanel(new BorderLayout(0, 8));

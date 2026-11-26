@@ -9,8 +9,11 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 
+/*abre uma conexão Telnet com o terminal, envia comandos e recebe as respostas em texto limpo.*/
 public class ConexaoTelnet {
 
+    /*usa esses controles para saber o que nao é lixo e o que é de fato a mensagem,
+    ou seja, são códigos de controle do protocolo Telnet*/
     private static final int IAC  = 255;
     private static final int DONT = 254;
     private static final int WILL = 251;
@@ -23,6 +26,11 @@ public class ConexaoTelnet {
     private InputStream entrada;
     private OutputStream saida;
 
+    /*
+    * Abre uma conexao com o terminal com timeout de 05 segundos, depois inicia uma thread em segundo plano
+    * que fica lendo tudo que chega. Recebe funcoes aoReceber(chamada sempre que chega texto, por exemplo para mostrar na tela) e
+    * aoDesconectar (chamada quando a conexão cai)
+    * */
     public void conectar(String host, int porta,
                          Consumer<String> aoReceber,
                          Runnable aoDesconectar) throws IOException {
@@ -36,16 +44,21 @@ public class ConexaoTelnet {
         leitor.start();
     }
 
+    /* Envia um comando de texto, com Enter no final (\r\n). */
     public void enviar(String comando) throws IOException {
         saida.write((comando + "\r\n").getBytes(StandardCharsets.UTF_8));
         saida.flush();
     }
 
+    /*Envia bytes "crus", sem acrescentar nada. Serve para teclas especiais, como Ctrl+C*/
     public void enviarBytes(byte[] bytes) throws IOException {
         saida.write(bytes);
         saida.flush();
     }
 
+    /* Fica lendo o que chega do terminal e filtra o lixo
+    * O que sobra, só o texto legível, vai para aoReceber. Quando a conexão termina, chama aoDesconectar
+    * */
     private void lerContinuamente(Consumer<String> aoReceber, Runnable aoDesconectar) {
         byte[] buffer = new byte[1024];
         // 0 = texto, 1 = após IAC, 2 = opção, 3 = dentro de SB, 4 = IAC em SB, 5 = após ESC, 6 = dentro de ESC[

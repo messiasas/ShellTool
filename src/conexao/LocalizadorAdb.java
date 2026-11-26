@@ -2,6 +2,9 @@ package conexao;
 
 import java.io.File;
 
+/*Ele procura o adb.exe em três lugares, nesta ordem: o caminho do config.txt,
+a pasta do SDK do Android Studio e, por último, "adb" no PATH.
+ */
 public class LocalizadorAdb {
 
     public static String resolver(String configurado) {

@@ -3,11 +3,16 @@ package conexao;
 import java.util.Locale;
 
 /*
-Monta a resposta de um comando AT a partir dos pedaços lidos da porta serial, sem depender de hardware.
-- \r e \n contam como fim de linha (o modem manda "\r\n", às vezes só "\r"); linhas vazias são descartadas.
-- A primeira linha igual ao comando enviado é o eco do modem (ATE1) e não entra na resposta.
-- A resposta termina na linha OK, ERROR, +CME ERROR: ... ou +CMS ERROR: ... (que fica na resposta,
-  pois o AvaliadorResultado decide o veredito por ela).
+
+A resposta do modem não chega inteira de uma vez, e sim em pedaços.
+Essa classe vai juntando esses pedaços e entrega só a resposta útil, já limpa.
+
+AvaliadorResultado usa para decidir se o comando deu certo ou não
+
+exemplo:
+Chega da porta:   "AT+CSQ\r\r\n+CSQ: 18,9" ... "\r\n\r\nOK\r\n"
+Sai da RespostaAt: "+CSQ: 18,9\nOK\n"   → terminou() = true
+
 */
 public class RespostaAt {
 

@@ -7,6 +7,8 @@ import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+/*Resolve o problema de saber quando um comando terminou num shell
+interativo como o Telnet. Para isso, acrescenta ao comando um echo "__F""IM_<n>__:$?".*/
 public class ColetorRetorno {
 
     // Como o eco do comando aparece: com as aspas "" no meio (ver montarLinhaComMarcador)

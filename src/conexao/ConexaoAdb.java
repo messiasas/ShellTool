@@ -31,6 +31,7 @@ public class ConexaoAdb {
         public final List<String> offline = new ArrayList<>();
     }
 
+    /* lista dispositivos atraves de adb devices*/
     public Dispositivos listarDispositivos() throws IOException {
         ProcessBuilder pb = new ProcessBuilder(adb, "devices");
         pb.redirectErrorStream(true);
