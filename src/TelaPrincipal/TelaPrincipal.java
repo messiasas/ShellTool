@@ -1234,12 +1234,17 @@ public class TelaPrincipal extends JFrame{
         if (!coletor.emAndamento()) {
             return;
         }
+        interromperComandoTelnet();
+        finalizarExecucao(StatusExecucao.CANCELADO);
+    }
+
+    // Ctrl+C no shell do terminal: sem ele, o comando continuaria rodando lá depois do Cancel/tempo esgotado
+    private void interromperComandoTelnet() {
         try {
-            conexao.enviarBytes(new byte[]{0x03});
+            conexao.enviarCtrlC();
         } catch (IOException ex) {
             exibirTexto("\n[Error sending Ctrl+C: " + ex.getMessage() + "]\n");
         }
-        finalizarExecucao(StatusExecucao.CANCELADO);
     }
 
     private void finalizarExecucao(StatusExecucao status) {
@@ -1249,6 +1254,9 @@ public class TelaPrincipal extends JFrame{
                 finalizarAdb(status, null);
             }
             return;
+        }
+        if (status == StatusExecucao.TEMPO_ESGOTADO && coletor.emAndamento() && conexao.estaConectado()) {
+            interromperComandoTelnet();
         }
         ResultadoExecucao resultado = coletor.finalizar(status, this::exibirTexto);
         if (resultado != null) {

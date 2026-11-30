@@ -21,6 +21,7 @@ public class ConexaoTelnet {
     private static final int SE   = 240;
 
     private static final int ESC = 27;
+    private static final byte CTRL_C = 0x03;
 
     private Socket socket;
     private InputStream entrada;
@@ -34,6 +35,26 @@ public class ConexaoTelnet {
     public void conectar(String host, int porta,
                          Consumer<String> aoReceber,
                          Runnable aoDesconectar) throws IOException {
+        // Texto já decodificado e sem \r, como sempre foi para os cadernos de comandos
+        conectarBytes(host, porta, bytes -> {
+            ByteArrayOutputStream texto = new ByteArrayOutputStream();
+            for (byte b : bytes) {
+                if (b != '\r') {
+                    texto.write(b);
+                }
+            }
+            if (texto.size() > 0) {
+                aoReceber.accept(texto.toString(StandardCharsets.UTF_8));
+            }
+        }, aoDesconectar);
+    }
+
+    /* Igual ao conectar(), mas entrega os BYTES já sem os códigos Telnet/ESC, mantendo \r.
+    Quem recebe decide onde termina cada linha e só então decodifica (ex.: o monitor do Filter Logs),
+    sem cortar um caractere UTF-8 que chegou dividido entre duas leituras. */
+    public void conectarBytes(String host, int porta,
+                              Consumer<byte[]> aoReceber,
+                              Runnable aoDesconectar) throws IOException {
         socket = new Socket();
         socket.connect(new InetSocketAddress(host, porta), 5000);
         entrada = socket.getInputStream();
@@ -56,10 +77,16 @@ public class ConexaoTelnet {
         saida.flush();
     }
 
+    /* Ctrl+C (byte 0x03): o terminal interrompe o comando que está rodando no shell.
+    Usado no Cancel, no tempo esgotado dos comandos e no Stop do Filter Logs. */
+    public void enviarCtrlC() throws IOException {
+        enviarBytes(new byte[]{CTRL_C});
+    }
+
     /* Fica lendo o que chega do terminal e filtra o lixo
-    * O que sobra, só o texto legível, vai para aoReceber. Quando a conexão termina, chama aoDesconectar
+    * O que sobra, só os bytes do texto legível (com \r), vai para aoReceber. Quando a conexão termina, chama aoDesconectar
     * */
-    private void lerContinuamente(Consumer<String> aoReceber, Runnable aoDesconectar) {
+    private void lerContinuamente(Consumer<byte[]> aoReceber, Runnable aoDesconectar) {
         byte[] buffer = new byte[1024];
         // 0 = texto, 1 = após IAC, 2 = opção, 3 = dentro de SB, 4 = IAC em SB, 5 = após ESC, 6 = dentro de ESC[
         int estado = 0;
@@ -77,7 +104,7 @@ public class ConexaoTelnet {
                                 estado = 1;
                             } else if (b == ESC) {
                                 estado = 5;
-                            } else if (b != '\r') {
+                            } else {
                                 texto.write(b);
                             }
                             break;
@@ -116,7 +143,7 @@ public class ConexaoTelnet {
                 }
 
                 if (texto.size() > 0) {
-                    aoReceber.accept(texto.toString(StandardCharsets.UTF_8));
+                    aoReceber.accept(texto.toByteArray());
                 }
             }
         } catch (IOException e) {

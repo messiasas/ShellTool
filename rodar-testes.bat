@@ -9,6 +9,7 @@ dir /s /b src\*.java test\*.java > %SAIDA%\fontes.txt
 "%JDK%\javac" -encoding UTF-8 -cp "lib/*" -d %SAIDA% @%SAIDA%\fontes.txt || goto fim
 xcopy /e /i /q src\recursos %SAIDA%\recursos > nul
 "%JDK%\java" -cp "%SAIDA%;lib/*" avaliacao.MotorFiltroLogsTeste
+"%JDK%\java" -cp "%SAIDA%;lib/*" conexao.LeitorLinhasTeste
 
 :fim
 pause
