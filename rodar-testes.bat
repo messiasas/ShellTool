@@ -10,6 +10,7 @@ dir /s /b src\*.java test\*.java > %SAIDA%\fontes.txt
 xcopy /e /i /q src\recursos %SAIDA%\recursos > nul
 "%JDK%\java" -cp "%SAIDA%;lib/*" avaliacao.MotorFiltroLogsTeste
 "%JDK%\java" -cp "%SAIDA%;lib/*" conexao.LeitorLinhasTeste
+"%JDK%\java" -cp "%SAIDA%;lib/*" persistencia.LogsBrutosTeste
 
 :fim
 pause
