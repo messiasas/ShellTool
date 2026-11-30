@@ -310,6 +310,7 @@ public class RepositorioTestes {
         novo(p, PROLIN, "IP addresses", "ip addr show", "Shows the IPs of each interface",
                 "falha_sem=re:inet6 [23][0-9a-f]{3}: => No global IPv6",
                 "ok=re:inet6 [23][0-9a-f]{3}: => Global IPv6 present");
+
         novo(p, PROLIN, "LTE interface addresses", "ip addr show seth_lte0", "IPs of the cellular data interface",
                 "falha=does not exist => LTE interface missing",
                 "falha_sem=re:inet6 [23][0-9a-f]{3}: => LTE without global IPv6",
@@ -422,9 +423,203 @@ public class RepositorioTestes {
                 "Equivalent to AT+CSQ",
                 "informativo=sim");
 
+        testesAndroidNativos(p);
+
         testesAt(p, ANDROID, SUFIXO_AT_ANDROID);
 
         return p;
+    }
+
+    /* Testes extras do Android usando só o que o sistema responde sem root:
+    ip, ping/ping6, getprop, settings get, dumpsys, cmd e o nc do toybox.
+    Os grep -o recortam as linhas gigantes do dumpsys para mostrar só o campo que interessa. */
+    private void testesAndroidNativos(List<Comando> p) {
+        final Plataforma ANDROID = Plataforma.ANDROID;
+
+        // ---- Rede ativa (visão do ConnectivityService) ----
+        novo(p, ANDROID, "Network - Default network", "dumpsys connectivity | grep -i -E \"Active default network\"",
+                "netId of the network Android uses for internet (none = no network)",
+                "falha=re:(?i)Active default network: none => No default network",
+                "ok=re:(?i)Active default network: [0-9]+ => Default network active");
+        novo(p, ANDROID, "Network - Active transports",
+                "dumpsys connectivity | grep \"NetworkAgentInfo\" | grep -o -E \"Transports: [A-Z|]+\" | sort -u",
+                "Which kind of network is connected: CELLULAR, WIFI, ETHERNET, VPN",
+                "falha_sem=Transports: => No active network",
+                "alerta=re:Transports: [A-Z|]*VPN => VPN active",
+                "ok=re:Transports: [A-Z|]*CELLULAR => Mobile network active",
+                "ok=re:Transports: [A-Z|]*(WIFI|ETHERNET) => WiFi/Ethernet active");
+        novo(p, ANDROID, "Network - Internet validation",
+                "dumpsys connectivity | grep \"NetworkAgentInfo\" | grep -o -E \"Capabilities: [A-Z_&]+\" | sort -u",
+                "VALIDATED = Android reached its connectivity check server through this network",
+                "falha_sem=VALIDATED => No network validated by Android",
+                "alerta=CAPTIVE_PORTAL => Captive portal (login page) detected",
+                "alerta=PARTIAL_CONNECTIVITY => Partial connectivity",
+                "ok=VALIDATED => Internet validated by Android");
+        novo(p, ANDROID, "Network - Interfaces and MTU",
+                "dumpsys connectivity | grep -o -E \"InterfaceName: [^ ]+|MTU: [0-9]+\"",
+                "Interface of each network (rmnet/ccmni = mobile, wlan = WiFi, v4- = CLAT) and its MTU",
+                "informativo=sim");
+        novo(p, ANDROID, "Network - NAT64 prefix",
+                "dumpsys connectivity | grep -o -i -E \"Nat64Prefix[^,}]*\" | sort -u",
+                "Prefix discovered by Android for CLAT (usually 64:ff9b::/96)",
+                "ok=re:64:ff9b:: => NAT64 well-known prefix discovered",
+                "ok=re:[0-9a-f]+:[0-9a-f:]*/96 => NAT64 prefix discovered");
+        novo(p, ANDROID, "Network - Global IPv6 addresses", "ip -6 addr show scope global",
+                "Only the IPv6 addresses that reach the internet",
+                "falha_sem=re:inet6 [23][0-9a-f]{3}: => No global IPv6",
+                "ok=re:inet6 [23][0-9a-f]{3}: => Global IPv6 present");
+        novo(p, ANDROID, "Network - Routing rules", "ip rule show",
+                "Android policy routing: which table each app/network uses",
+                "informativo=sim");
+        novo(p, ANDROID, "Network - IPv6 neighbors (gateway)", "ip -6 neigh show",
+                "Neighbors seen by the kernel; 'router' marks the IPv6 gateway",
+                "informativo=sim");
+        novo(p, ANDROID, "Network - Interface counters", "ip -s link show",
+                "RX/TX bytes, errors and drops of each interface",
+                "informativo=sim");
+
+        // ---- Configurações que derrubam a conexão sem aparecer como erro ----
+        novo(p, ANDROID, "Settings - Airplane mode", "settings get global airplane_mode_on",
+                "1 = airplane mode on (radio off)",
+                "falha=re:(?m)^1$ => Airplane mode on",
+                "ok=re:(?m)^0$ => Airplane mode off");
+        novo(p, ANDROID, "Settings - Mobile data enabled", "settings get global mobile_data",
+                "0 = user turned mobile data off",
+                "falha=re:(?m)^0$ => Mobile data disabled",
+                "ok=re:(?m)^1$ => Mobile data enabled");
+        novo(p, ANDROID, "Settings - Data roaming allowed", "settings get global data_roaming",
+                "1 = data allowed while roaming",
+                "informativo=sim");
+        novo(p, ANDROID, "Settings - Data Saver", "cmd netpolicy get restrict-background",
+                "Data Saver blocks background data of most apps",
+                "alerta=enabled => Data Saver on (background data blocked)",
+                "ok=disabled => Data Saver off");
+        novo(p, ANDROID, "Settings - Private DNS",
+                "settings get global private_dns_mode; settings get global private_dns_specifier",
+                "Mode (off/opportunistic/hostname) and DoT server; strict mode breaks DNS if the server is unreachable",
+                "alerta=re:(?m)^hostname$ => Strict Private DNS (check the server below)",
+                "ok=re:(?m)^(off|opportunistic|null)$ => Private DNS off or automatic");
+        novo(p, ANDROID, "Settings - HTTP proxy", "settings get global http_proxy",
+                "Global proxy configured on the device (null or :0 = none)",
+                "alerta=re:(?m)^[^:\\s]+:[1-9][0-9]* => Global HTTP proxy configured",
+                "ok=re:(?m)^(null|:0)?$ => No proxy");
+        novo(p, ANDROID, "Settings - Preferred network mode", "settings get global preferred_network_mode",
+                "RIL code: 9 = LTE/GSM/WCDMA, 11 = LTE only, 26/33 = with 5G NR, 1 = GSM only",
+                "informativo=sim");
+        novo(p, ANDROID, "Settings - Default data SIM", "settings get global multi_sim_data_call",
+                "Subscription ID used for mobile data on dual SIM devices",
+                "informativo=sim");
+
+        // ---- WiFi ----
+        novo(p, ANDROID, "WiFi - Connection", "dumpsys wifi | grep -E \"^Wi-Fi is|mWifiInfo\"",
+                "WiFi on/off, SSID, link speed, frequency and supplicant state",
+                "alerta=Wi-Fi is disabled => WiFi off",
+                "alerta=re:Supplicant state: (?!COMPLETED) => WiFi not connected",
+                "ok=re:Supplicant state: COMPLETED => WiFi connected");
+        novo(p, ANDROID, "WiFi - Signal (RSSI)",
+                "dumpsys wifi | grep -E \"mWifiInfo\" | grep -o -E \"RSSI: -?[0-9]+\" | head -1",
+                "Above -70 dBm good, -70 to -80 fair, below -80 weak (-127 = not connected)",
+                "alerta=re:RSSI: -(8[0-9]|9[0-9]|1[0-9][0-9])\\b => Weak WiFi signal",
+                "alerta=re:RSSI: -7[0-9]\\b => Fair WiFi signal",
+                "ok=re:RSSI: -[1-6]?[0-9]\\b => Good WiFi signal");
+        novo(p, ANDROID, "WiFi - Interface addresses", "ip addr show wlan0",
+                "IPs of the WiFi interface",
+                "alerta=does not exist => No wlan0 interface",
+                "alerta=state DOWN => WiFi interface down",
+                "ok=re:inet6 [23][0-9a-f]{3}: => Global IPv6 on WiFi",
+                "ok=re:inet [0-9] => IPv4 on WiFi (no global IPv6)");
+
+        // ---- Rede móvel (telephony) ----
+        novo(p, ANDROID, "Modem - Voice registration", "dumpsys telephony.registry | grep -o -E \"mVoiceRegState=[^,]*\"",
+                "Circuit-switched registration (data-only SIMs may stay out of service)",
+                "alerta=re:mVoiceRegState=[123]\\( => Voice out of service",
+                "ok=re:mVoiceRegState=0\\(IN_SERVICE\\) => Voice in service");
+        novo(p, ANDROID, "Modem - Data connection state",
+                "dumpsys telephony.registry | grep -o -E \"mDataConnectionState=-?[0-9]+\"",
+                "0 = disconnected, 1 = connecting, 2 = connected, 3 = suspended (one line per SIM slot)",
+                "falha_sem=re:mDataConnectionState=2\\b => No mobile data connection",
+                "ok=re:mDataConnectionState=2\\b => Mobile data connected");
+        novo(p, ANDROID, "Modem - Roaming", "getprop gsm.operator.isroaming",
+                "true = registered on a roaming network (slot 1 counts)",
+                "alerta=re:(?m)^true => Roaming",
+                "ok=re:(?m)^false => Home network");
+        novo(p, ANDROID, "Modem - Carrier MCC/MNC", "getprop gsm.operator.numeric",
+                "Network code (Brazil 724: 02/03/04 TIM, 05 Claro, 06/10/11 Vivo, 31 Oi)",
+                "informativo=sim");
+        novo(p, ANDROID, "Modem - SIM carrier",
+                "getprop gsm.sim.operator.alpha; getprop gsm.sim.operator.numeric; getprop gsm.sim.operator.iso-country",
+                "Carrier that issued the SIM (compare with the network carrier to spot roaming)",
+                "informativo=sim");
+        novo(p, ANDROID, "Modem - LTE signal (RSRP/RSRQ/SNR)",
+                "dumpsys telephony.registry | grep -m1 -i \"mSignalStrength\" | grep -o -E \"rsrp=-?[0-9]+|rsrq=-?[0-9]+|rssnr=-?[0-9]+\"",
+                "RSRP above -100 dBm good, -100 to -110 fair, below -110 weak (2147483647 = not on LTE)",
+                "alerta=re:rsrp=2147483647 => Not on LTE",
+                "alerta=re:rsrp=-(11[0-9]|1[2-4][0-9])\\b => Weak LTE signal",
+                "alerta=re:rsrp=-10[0-9]\\b => Fair LTE signal",
+                "ok=re:rsrp=-([4-9][0-9])\\b => Good LTE signal");
+        novo(p, ANDROID, "Modem - Serving cell",
+                "dumpsys telephony.registry | grep -o -E \"CellIdentity[A-Za-z]*:\\{[^}]*\\}\" | sort -u | head -3",
+                "Cell ID, PCI, TAC, EARFCN/band and MCC/MNC of the cell in use",
+                "informativo=sim");
+        novo(p, ANDROID, "Modem - 5G NR and carrier aggregation",
+                "dumpsys telephony.registry | grep -o -i -E \"nrState=[A-Z_]+|isUsingCarrierAggregation=[a-z]+|mNrFrequencyRange=[A-Z_0-9]+\" | sort -u",
+                "nrState CONNECTED = 5G NSA in use; carrier aggregation = LTE-A",
+                "informativo=sim");
+
+        // ---- Pings extras ----
+        novo(p, ANDROID, "Ping IPv4 Cloudflare", "ping -c 3 1.1.1.1",
+                "Second IPv4 target, to rule out a problem with Google only",
+                regrasPing("IPv4"));
+        novo(p, ANDROID, "Ping IPv6 Cloudflare", "ping6 -c 3 2606:4700:4700::1111",
+                "Second IPv6 target, to rule out a problem with Google only",
+                regrasPing("IPv6"));
+        novo(p, ANDROID, "Ping IPv6-only name", "ping6 -c 3 ipv6.google.com",
+                "Name that has only an AAAA record: tests IPv6 DNS end to end",
+                comFalhaDns("unknown host", regrasPing("IPv6")));
+        novo(p, ANDROID, "Latency IPv4 (10 pings)", "ping -c 10 -i 0.2 8.8.8.8",
+                "Average above 200 ms is flagged",
+                comLatencia(regrasPing("IPv4")));
+        novo(p, ANDROID, "Latency IPv6 (10 pings)", "ping6 -c 10 -i 0.2 2001:4860:4860::8888",
+                "Average above 200 ms is flagged",
+                comLatencia(regrasPing("IPv6")));
+        novo(p, ANDROID, "MTU test IPv6 (1280 bytes)", "ping6 -c 3 -M do -s 1232 2001:4860:4860::8888",
+                "1280 is the minimum MTU IPv6 requires; it must always pass",
+                "falha=Network is unreachable => No IPv6 route",
+                "falha=re:(?i)message too long|too big|frag(mentation)? needed => Path MTU below 1280 (breaks IPv6)",
+                "falha=re:\\b100% packet loss => 1280-byte packets dropped",
+                "alerta=re:\\b[1-9][0-9]?% packet loss => Partial loss",
+                "ok=re:(^|[^0-9])0% packet loss => 1280-byte packets pass");
+        novo(p, ANDROID, "MTU test IPv6 (1400 bytes)", "ping6 -c 3 -M do -s 1352 2001:4860:4860::8888",
+                "Typical mobile MTU; failure here means large IPv6 packets are dropped",
+                regrasMtu("IPv6", 1400));
+        novo(p, ANDROID, "MTU test IPv4 (1400 bytes)", "ping -c 3 -M do -s 1372 8.8.8.8",
+                "Typical mobile MTU; on IPv6-only networks this also exercises CLAT",
+                regrasMtu("IPv4", 1400));
+
+        // ---- Acesso HTTP real (o mesmo teste que o Android faz para marcar a rede como validada) ----
+        novo(p, ANDROID, "HTTP check (generate_204)",
+                "printf \"GET /generate_204 HTTP/1.1\\r\\nHost: connectivitycheck.gstatic.com\\r\\nConnection: close\\r\\n\\r\\n\" | nc -w 5 connectivitycheck.gstatic.com 80 | head -1",
+                "Opens TCP port 80 and expects HTTP 204 (uses the toybox nc)",
+                "falha=unknown host => DNS failure",
+                "falha=bad address => DNS failure",
+                "alerta=re:HTTP/1\\.[01] (30[12378]|200) => Redirected (captive portal or proxy)",
+                "falha_sem=re:HTTP/1\\.[01] => No HTTP response",
+                "ok=re:HTTP/1\\.[01] 204 => HTTP OK (204 received)");
+
+        // ---- Aparelho ----
+        novo(p, ANDROID, "Device - Model and Android version",
+                "getprop ro.product.manufacturer; getprop ro.product.model; getprop ro.build.version.release; getprop ro.build.version.sdk",
+                "Manufacturer, model, Android version and API level",
+                "informativo=sim");
+        novo(p, ANDROID, "Device - Build", "getprop ro.build.display.id; getprop ro.build.version.security_patch",
+                "Firmware build and security patch date",
+                "informativo=sim");
+        novo(p, ANDROID, "Device - Date and time", "date; settings get global auto_time",
+                "Wrong clock breaks HTTPS/TLS; auto_time 1 = time from the network",
+                "informativo=sim");
+        novo(p, ANDROID, "Device - Uptime", "uptime",
+                "Time since the last reboot",
+                "informativo=sim");
     }
 
     private void testesAt(List<Comando> p, Plataforma plataforma, String sufixo) {
@@ -563,6 +758,25 @@ public class RepositorioTestes {
         todas[0] = "falha=" + textoErro + " => DNS failure";
         System.arraycopy(regrasPing, 0, todas, 1, regrasPing.length);
         return todas;
+    }
+
+    // Média do "rtt min/avg/max/mdev = a/b/c/d ms" acima de 200 ms vira alerta
+    private String[] comLatencia(String[] regrasPing) {
+        String[] todas = new String[regrasPing.length + 1];
+        System.arraycopy(regrasPing, 0, todas, 0, regrasPing.length);
+        todas[regrasPing.length] = "alerta=re:= [0-9.]+/([2-9][0-9]{2}|[0-9]{4,})\\. => High latency (average above 200 ms)";
+        return todas;
+    }
+
+    // Com -M do o pacote não pode ser fragmentado: perda total aqui costuma ser MTU menor no caminho
+    private String[] regrasMtu(String familia, int tamanho) {
+        return new String[]{
+                "falha=Network is unreachable => No " + familia + " route",
+                "alerta=re:(?i)message too long|too big|frag(mentation)? needed => Path MTU below " + tamanho + " bytes",
+                "alerta=re:\\b100% packet loss => " + tamanho + "-byte packets dropped (MTU or no " + familia + ")",
+                "alerta=re:\\b[1-9][0-9]?% packet loss => Partial loss",
+                "ok=re:(^|[^0-9])0% packet loss => " + tamanho + "-byte packets pass"
+        };
     }
 
     private String[] regrasNat64() {

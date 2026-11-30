@@ -1,6 +1,7 @@
 package conexao;
 
-/*Monta a linha de shell que envia um comando AT para o modem via /dev/mux1 dentro do Android*/
+/*A classe só monta texto. Ela não abre conexão nem envia nada; quem envia é o TelaPrincipal,
+pelo Telnet ou pelo adb. Ela transforma um comando AT, por exemplo AT+CSQ, numa linha de shell que roda dentro do terminal*/
 public class MontadorComandoAT {
 
     public static final String PORTA_AT = "/dev/mux1";
