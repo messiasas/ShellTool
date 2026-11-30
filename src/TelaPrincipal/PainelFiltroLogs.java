@@ -10,8 +10,11 @@ import model.ConjuntoRegrasLog;
 import model.LogEvent;
 import model.Plataforma;
 import model.Severidade;
+import persistencia.Configuracao;
 import persistencia.LeitorRegrasLog;
 import persistencia.RegrasFilterLogs;
+import persistencia.RepositorioHistorico;
+import persistencia.RepositorioLogsBrutos;
 
 import javax.swing.*;
 import javax.swing.table.AbstractTableModel;
@@ -21,6 +24,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -44,6 +48,9 @@ public class PainelFiltroLogs extends JPanel {
     private final Supplier<String> login;
 
     private final RegrasFilterLogs arquivoRegras = new RegrasFilterLogs();
+    private final Configuracao configuracao;
+    private final RepositorioLogsBrutos logsBrutos;
+    private final RepositorioHistorico historico = new RepositorioHistorico();
 
     private final JComboBox<TesteFiltroLogs> boxTeste = new JComboBox<>(TesteFiltroLogs.values());
     private final JButton botaoIniciar = new JButton("Start");
@@ -70,14 +77,27 @@ public class PainelFiltroLogs extends JPanel {
     private SwingWorker<Void, LogEvent> analise;
     private List<String> problemasMostrados = List.of();
 
+    // Execução em andamento (para o log bruto e o histórico)
+    private LocalDateTime inicioAtual;
+    private String origemAtual;
+    private RepositorioLogsBrutos.Gravador gravadorAtual;
+    private String notaLogBruto;
+
     public PainelFiltroLogs(Supplier<Plataforma> plataforma, Supplier<String> host,
-                            Supplier<String> porta, Supplier<String> login) {
+                            Supplier<String> porta, Supplier<String> login, Configuracao configuracao) {
         super(new BorderLayout(0, 6));
         this.plataforma = plataforma;
         this.host = host;
         this.porta = porta;
         this.login = login;
+        this.configuracao = configuracao;
+        this.logsBrutos = new RepositorioLogsBrutos(configuracao);
         setBorder(BorderFactory.createEmptyBorder(8, 10, 10, 10));
+
+        // Retenção dos logs brutos (raw_log_retention_days) ao iniciar o programa, fora da EDT
+        Thread limpeza = new Thread(logsBrutos::apagarAntigos);
+        limpeza.setDaemon(true);
+        limpeza.start();
 
         JPanel linhaComandos = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         linhaComandos.add(new JLabel("Test: "));
@@ -196,6 +216,10 @@ public class PainelFiltroLogs extends JPanel {
                 aoTerminarCaptura(erro);
             }
         });
+        inicioAtual = LocalDateTime.now().withNano(0);
+        origemAtual = Plataforma.PROLIN + " | Address: " + ip + ":" + numeroPorta;
+        abrirLogBruto();
+        monitor.setGravadorBruto(gravadorAtual);
         labelEstado.setText("Starting...");
         atualizarBotoes();
         monitor.execute();
@@ -214,12 +238,15 @@ public class PainelFiltroLogs extends JPanel {
         monitor = null;
         atualizarBotoes();
         if (erro != null && !terminado.isCapturando()) {
+            logsBrutos.descartar(gravadorAtual);
+            gravadorAtual = null;
             labelEstado.setText("Not started.");
             JOptionPane.showMessageDialog(this, erro, "Filter Logs", JOptionPane.ERROR_MESSAGE);
             return;
         }
-        labelEstado.setText(erro == null ? "Capture stopped." : "Capture ended: connection lost.");
-        mostrarResumo();
+        String estado = erro == null ? "Capture stopped." : "Capture ended: connection lost.";
+        ResumoFiltroLogs resumo = mostrarResumo();
+        labelEstado.setText(estado + " " + registrar(resumo, terminado.getPn(), terminado.getSn(), null));
         if (erro != null) {
             JOptionPane.showMessageDialog(this, erro + "\n\nThe summary covers what was captured until then.",
                     "Filter Logs", JOptionPane.WARNING_MESSAGE);
@@ -249,6 +276,8 @@ public class PainelFiltroLogs extends JPanel {
         limpar();
         MotorFiltroLogs motor = new MotorFiltroLogs(regras, false);
         motorAtual = motor;
+        inicioAtual = LocalDateTime.now().withNano(0);
+        origemAtual = "File: " + caminho.toAbsolutePath();
         labelEstado.setText("Analyzing " + caminho.getFileName() + "...");
 
         // Mesma leitura por bytes do monitor ao vivo: fim de linha \n, \r ou \r\n; UTF-8 com fallback Latin-1
@@ -289,9 +318,10 @@ public class PainelFiltroLogs extends JPanel {
                 atualizarBotoes();
                 try {
                     get();
-                    labelEstado.setText("File analyzed: " + caminho.getFileName()
-                            + " (" + motor.getLinhasLidas() + " lines).");
-                    mostrarResumo();
+                    ResumoFiltroLogs resumo = mostrarResumo();
+                    // O próprio arquivo analisado é o log bruto: nada é copiado
+                    labelEstado.setText("File analyzed: " + caminho.getFileName() + " (" + motor.getLinhasLidas()
+                            + " lines). " + registrar(resumo, null, null, caminho.toAbsolutePath()));
                 } catch (Exception ex) {
                     Throwable causa = ex.getCause() == null ? ex : ex.getCause();
                     labelEstado.setText("Analysis failed.");
@@ -303,6 +333,63 @@ public class PainelFiltroLogs extends JPanel {
         };
         atualizarBotoes();
         analise.execute();
+    }
+
+    // ------------------------------------------------------------------ log bruto e histórico
+
+    // raw_log_keep=never não cria nada; erro ao criar o temporário não impede a captura
+    private void abrirLogBruto() {
+        gravadorAtual = null;
+        notaLogBruto = null;
+        try {
+            gravadorAtual = logsBrutos.iniciar(inicioAtual);
+            if (gravadorAtual == null) {
+                notaLogBruto = "not recorded (raw_log_keep=never)";
+            }
+        } catch (IOException ex) {
+            notaLogBruto = "not recorded (could not create the temporary file: " + ex.getMessage() + ")";
+        }
+    }
+
+    /* Fecha o log bruto (guarda ou apaga conforme raw_log_keep e o veredito) e grava a execução no histórico.
+    arquivoAnalisado != null: Analyze file, o log é o próprio arquivo. Devolve um texto curto para a barra de estado. */
+    private String registrar(ResumoFiltroLogs resumo, String pn, String sn, Path arquivoAnalisado) {
+        Path logGuardado = arquivoAnalisado;
+        String nota = notaLogBruto;
+        List<String> erros = new ArrayList<>();
+        if (arquivoAnalisado == null && gravadorAtual != null) {
+            try {
+                if (gravadorAtual.getErro() != null) {
+                    erros.add("Error writing the raw log: " + gravadorAtual.getErro());
+                }
+                logGuardado = logsBrutos.concluir(gravadorAtual, resumo.getVeredito(), resumo.getTeste().toString());
+                if (logGuardado == null) {
+                    nota = "not kept (raw_log_keep=" + configuracao.getRawLogKeep() + ", verdict "
+                            + resumo.getVeredito() + ")";
+                }
+            } catch (IOException ex) {
+                erros.add("Error saving the raw log: " + ex.getMessage());
+                nota = "not kept (error: " + ex.getMessage() + ")";
+            }
+            gravadorAtual = null;
+        }
+
+        String texto = logGuardado != null && arquivoAnalisado == null ? "Raw log kept. " : "";
+        try {
+            Path registro = historico.salvarFiltroLogs(resumo, inicioAtual, LocalDateTime.now().withNano(0),
+                    origemAtual, pn, sn, motorAtual.getRegras().versao, logGuardado, nota);
+            texto += "Saved to history: " + registro.getFileName();
+            areaResumo.append("\nHistory: " + registro + "\n");
+        } catch (IOException ex) {
+            erros.add("Error saving the history file: " + ex.getMessage());
+        }
+        if (logGuardado != null) {
+            areaResumo.append("Raw log: " + logGuardado + "\n");
+        }
+        if (!erros.isEmpty()) {
+            JOptionPane.showMessageDialog(this, String.join("\n", erros), "Filter Logs", JOptionPane.WARNING_MESSAGE);
+        }
+        return texto;
     }
 
     // ------------------------------------------------------------------ regras
@@ -401,7 +488,7 @@ public class PainelFiltroLogs extends JPanel {
         return visiveis;
     }
 
-    private void mostrarResumo() {
+    private ResumoFiltroLogs mostrarResumo() {
         ResumoFiltroLogs resumo = ResumoFiltroLogs.calcular(testeSelecionado(), todosEventos, motorAtual);
         areaResumo.setText(resumo.texto());
         areaResumo.setCaretPosition(0);
@@ -409,6 +496,7 @@ public class PainelFiltroLogs extends JPanel {
         VereditoFiltroLogs v = resumo.getVeredito();
         labelVeredito.setText("Verdict: " + v);
         labelVeredito.setForeground(v.getCor());
+        return resumo;
     }
 
     private void mostrarContexto() {

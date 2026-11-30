@@ -22,6 +22,13 @@ public class Configuracao {
     private static final String PADRAO_MODO_AT_ANDROID = "serial";
     private static final String PADRAO_PORTA_SERIAL_AT = "";
     private static final String PADRAO_BAUD_SERIAL_AT = "115200";
+    private static final String PADRAO_RAW_LOG_KEEP = "on_failure";
+    private static final String PADRAO_RAW_LOG_RETENTION_DAYS = "30";
+
+    // Valores aceitos em raw_log_keep (Filter Logs)
+    public static final String RAW_LOG_ON_FAILURE = "on_failure";
+    public static final String RAW_LOG_ALWAYS = "always";
+    public static final String RAW_LOG_NEVER = "never";
 
     private final Path arquivo;
 
@@ -104,6 +111,13 @@ public class Configuracao {
                 "# Commands used by \"Record test\" on Android to read SN and PN",
                 "cmd_sn_android=" + PADRAO_CMD_SN,
                 "cmd_pn_android=" + PADRAO_CMD_PN,
+                "",
+                "# Filter Logs: keep the raw logcat captured from the terminal (masked) on this PC?",
+                "#   on_failure = only when the verdict is FAIL or WARNING; always; never",
+                "raw_log_keep=" + PADRAO_RAW_LOG_KEEP,
+                "",
+                "# Filter Logs: raw logs older than this many days are deleted when the program starts (0 = never delete)",
+                "raw_log_retention_days=" + PADRAO_RAW_LOG_RETENTION_DAYS,
                 "");
         Files.writeString(arquivo, texto.replace("\n", "\r\n"), StandardCharsets.UTF_8);
     }
@@ -146,6 +160,24 @@ public class Configuracao {
             return baud > 0 ? baud : Integer.parseInt(PADRAO_BAUD_SERIAL_AT);
         } catch (NumberFormatException e) {
             return Integer.parseInt(PADRAO_BAUD_SERIAL_AT);
+        }
+    }
+
+    // Valor desconhecido não deve impedir o uso: cai no padrão (on_failure)
+    public String getRawLogKeep() {
+        String v = valor("raw_log_keep", PADRAO_RAW_LOG_KEEP).trim().toLowerCase();
+        if (v.equals(RAW_LOG_ALWAYS) || v.equals(RAW_LOG_NEVER)) {
+            return v;
+        }
+        return RAW_LOG_ON_FAILURE;
+    }
+
+    // 0 ou negativo = nunca apagar; inválido = padrão
+    public int getRawLogRetentionDays() {
+        try {
+            return Integer.parseInt(valor("raw_log_retention_days", PADRAO_RAW_LOG_RETENTION_DAYS).trim());
+        } catch (NumberFormatException e) {
+            return Integer.parseInt(PADRAO_RAW_LOG_RETENTION_DAYS);
         }
     }
 

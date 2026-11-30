@@ -427,7 +427,7 @@ public class TelaPrincipal extends JFrame{
         abaCadernos.add(painelLista, BorderLayout.WEST);
         abaCadernos.add(painelCentral, BorderLayout.CENTER);
         PainelFiltroLogs painelFiltroLogs = new PainelFiltroLogs(this::plataformaSelecionada,
-                campoHost::getText, campoPorta::getText, campoLogin::getText);
+                campoHost::getText, campoPorta::getText, campoLogin::getText, configuracao);
         JTabbedPane abas = new JTabbedPane();
         abas.addTab("Notebooks", abaCadernos);
         abas.addTab("Filter Logs", painelFiltroLogs);

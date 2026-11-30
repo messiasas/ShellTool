@@ -2,7 +2,10 @@ package persistencia;
 
 import avaliacao.ExecucaoAvaliada;
 import avaliacao.RegistroTeste;
+import avaliacao.ResumoFiltroLogs;
+import avaliacao.TesteFiltroLogs;
 import avaliacao.Veredito;
+import model.LogEvent;
 import model.Plataforma;
 import model.ResultadoExecucao;
 
@@ -100,6 +103,49 @@ public class RepositorioHistorico {
             }
         }
         return t.toString();
+    }
+
+    /* Filter Logs: grava a execução sem perguntar o nome (FilterLogs-<teste>-MM-dd-yy.txt, numerado se já existir).
+    origem = "Prolin | Address: ip:porta" ou "File: caminho"; logBruto = arquivo guardado ou null (notaLogBruto explica). */
+    public Path salvarFiltroLogs(ResumoFiltroLogs resumo, LocalDateTime inicio, LocalDateTime fim, String origem,
+                                 String pn, String sn, String versaoRegras, Path logBruto, String notaLogBruto)
+            throws IOException {
+        Files.createDirectories(pasta);
+        String nome = limparNome("FilterLogs-" + resumo.getTeste().toString().replace("&", "and").replace(' ', '_'));
+        Path caminho = proximoLivre(caminhoPara(nome, inicio));
+
+        StringBuilder t = new StringBuilder();
+        t.append("=== Filter Logs: ").append(resumo.getTeste()).append(" ===\n");
+        t.append("Date: ").append(inicio.format(FORMATO_DATA))
+                .append("   Start: ").append(inicio.format(FORMATO_HORA))
+                .append("   End: ").append(fim.format(FORMATO_HORA)).append('\n');
+        t.append("Source: ").append(origem).append('\n');
+        t.append("PN: ").append(valorOuNaoIdentificado(pn)).append('\n');
+        t.append("SN: ").append(valorOuNaoIdentificado(sn)).append('\n');
+        // Ainda não há comando conhecido no Prolin para a versão do firmware
+        t.append("Firmware: ").append(RegistroTeste.NAO_IDENTIFICADO).append('\n');
+        t.append("Rules version: ").append(versaoRegras == null || versaoRegras.isEmpty() ? "-" : versaoRegras)
+                .append('\n');
+        t.append("Verdict: ").append(resumo.getVeredito()).append('\n');
+        t.append("Raw log: ").append(logBruto != null ? logBruto.toString() : notaLogBruto).append('\n');
+
+        t.append("\n--- Summary ---\n").append(resumo.texto());
+
+        t.append("\n--- Events (").append(resumo.getConsiderados().size()).append(") ---\n");
+        for (LogEvent e : resumo.getConsiderados()) {
+            t.append('[').append(e.getHorario().isEmpty() ? "line " + e.getNumeroLinha() : e.getHorario())
+                    .append("] ").append(e.getSeveridade()).append("  ")
+                    .append(TesteFiltroLogs.nomeCategoria(e.getCategoria())).append("  ")
+                    .append(e.getIdRegra()).append(' ').append(e.getNomeExibicao());
+            if (e.getContador() > 1) {
+                t.append(" (x").append(e.getContador()).append(')');
+            }
+            t.append(" - ").append(e.getAcao()).append('\n');
+            t.append("    ").append(e.getLinha()).append('\n');
+        }
+
+        Files.writeString(caminho, t.toString().replace("\n", "\r\n"), StandardCharsets.UTF_8);
+        return caminho;
     }
 
     //se o PN ou o SN não foi lido, escreve not identified em vez de deixar em branco ou escrever null
