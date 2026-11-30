@@ -1,0 +1,98 @@
+{
+  "version": "1.0",
+  "description": "Default rules for the Filter Logs notebook (Prolin). Source: S920 logs, engineering Log_Analysis, D195X log summary.",
+  "thresholds": {
+    "registration_timeout_s": 60,
+    "csq_weak_threshold": 14,
+    "ip_after_drop_grace_s": 30,
+    "recovery_cycles_fail": 3,
+    "recovery_window_s": 600
+  },
+  "default_context": { "before": 5, "after": 5 },
+  "mask": [
+    { "name": "ICCID/IMEI/PAN", "pattern": "\\b\\d{13,20}\\b", "replace": "<MASKED>" }
+  ],
+  "boot_markers": [
+    { "pattern": "INFO: security_level = 1", "note": "pedd start, first lines of every Prolin boot" }
+  ],
+  "ignore": [
+    { "id": "IGN-001", "pattern": "import_kernel_nv_area_lock fail", "reason": "Seen at boot in every log, including successful ones", "confirmed": false },
+    { "id": "IGN-002", "pattern": "import_kernel_cmdline fail", "reason": "Seen at boot in every log", "confirmed": false },
+    { "id": "IGN-003", "pattern": "SIOCGIFFLAGS failed, err=No such device", "reason": "Interface queried before ppp0 exists; present in successful log", "confirmed": false },
+    { "id": "IGN-004", "pattern": "op=N/A failed, err=No such device", "reason": "Present in successful log", "confirmed": false },
+    { "id": "IGN-005", "pattern": "service 'prolin\\.system\\.virtual' died", "reason": "Happens at every boot", "confirmed": false },
+    { "id": "IGN-006", "pattern": "ERR: PedRkiReadPuk", "reason": "pedd boot, empty RKI slot", "confirmed": false },
+    { "id": "IGN-007", "pattern": "\\+CEER: \"No report available\"", "reason": "CEER without error", "confirmed": true }
+  ],
+  "patterns": [
+    { "id": "SYS-001", "category": "system_stability", "name": "Process crash (signal)", "pattern": "SIGSEGV|SIGABRT|SIGBUS|SIGILL", "severity": "ALERT", "context": { "before": 20, "after": 5 }, "action": "A process crashed. Collect the full log for engineering.", "confirmed": true },
+    { "id": "SYS-002", "category": "system_stability", "name": "System service died", "pattern": "service '([^']+)' died", "severity": "ALERT", "action": "Service {1} terminated.", "confirmed": false },
+    { "id": "SYS-003", "category": "system_stability", "name": "I/O error", "pattern": "Input/output error", "severity": "ALERT", "action": "I/O failure reported by the system.", "confirmed": true },
+    { "id": "SYS-004", "category": "system_stability", "name": "Read-only file system", "pattern": "Read-only file system", "severity": "ALERT", "action": "A partition went read-only. Check mount of /data (possible UBIFS protection).", "confirmed": true },
+    { "id": "SYS-005", "category": "system_stability", "name": "No space left", "pattern": "No space left on device", "severity": "ALERT", "action": "Storage is full. Check df.", "confirmed": true },
+
+    { "id": "MOD-001", "category": "modem_sim", "name": "Cannot open modem port", "pattern": "_wnet_open_uart failed|Open /dev/ttywl failed", "severity": "ALERT", "group_seconds": 60, "action": "Network service could not open the modem port. Another process may be holding it.", "confirmed": false },
+    { "id": "MOD-002", "category": "modem_sim", "name": "CREG registration failed at init", "pattern": "CREG register failed", "severity": "WARNING", "action": "May be transient at boot; becomes a problem if registration never reaches 1/5.", "confirmed": false },
+    { "id": "MOD-003", "category": "modem_sim", "name": "SIM not ready", "pattern": "\\+CPIN: (?!READY)([A-Z ]+)", "severity": "ALERT", "action": "SIM state: {1}.", "confirmed": true },
+    { "id": "MOD-004", "category": "modem_sim", "name": "Modem error (+CME ERROR)", "pattern": "\\+CME ERROR: (\\d+)", "severity_by_code": "cme", "action": "Code {1}: {cme:1}", "confirmed": true },
+    { "id": "MOD-005", "category": "modem_sim", "name": "ICCID not read by the app", "pattern": "CCID nao encontrado|apndb_select\\(\\) sem SIM", "severity": "WARNING", "action": "Compare with AT+CPIN?. If READY, the SIM exists and the ICCID read command failed.", "confirmed": false },
+
+    { "id": "REG-001", "category": "registration", "name": "Invalid location area (LAC FFFE)", "pattern": "\"FFFE\"", "severity": "WARNING", "action": "Cell reports invalid area: no real service.", "confirmed": false },
+
+    { "id": "DS-001", "category": "data_session", "name": "PPP dropped by the network", "pattern": "LCP Input code=Term\\s+Req", "severity": "ALERT", "context": { "before": 10, "after": 10 }, "action": "Network closed the PPP link. Check +CEER right after.", "confirmed": true },
+    { "id": "DS-002", "category": "data_session", "name": "PPP dropped by the terminal", "pattern": "LCP Term\\s+Req Send", "severity": "ALERT", "context": { "before": 15, "after": 5 }, "action": "Terminal gave up the link. Check LCP echo retries before it.", "confirmed": false },
+    { "id": "DS-003", "category": "data_session", "name": "Mobile link went down", "pattern": "WNet State '(WNET_STATE_[A-Z_]+)' to 'WNET_STATE_DOWN'", "severity": "ALERT", "action": "Transition {1} -> DOWN.", "confirmed": true },
+    { "id": "DS-004", "category": "data_session", "name": "Session deactivated (CEER)", "pattern": "\\+CEER: \"([^\"]+)\",(\\d+),\"([^\"]*)\"", "severity": "ALERT", "action": "Cause {2}: {sm_cause:2} ({1}).", "confirmed": true },
+
+    { "id": "IP-001", "category": "ip_connectivity", "name": "DNS resolution failed", "pattern": "resolu\\S* falhou\\. iRet = \\[(-?\\d+)\\]", "severity": "ALERT", "action": "iRet {1}. -3 = EAI_AGAIN (temporary name resolution failure).", "confirmed": true },
+    { "id": "IP-002", "category": "ip_connectivity", "name": "Connection attempt failed", "pattern": "Erro de conexao(?: blocante)? \\((\\d+) de (\\d+)\\)", "severity": "WARNING", "action": "Attempt {1} of {2} failed.", "confirmed": true },
+    { "id": "IP-003", "category": "ip_connectivity", "name": "Receive timeout", "pattern": "recv Timeout", "severity": "WARNING", "group_seconds": 30, "action": "Server did not answer in time.", "confirmed": false },
+    { "id": "IP-004", "category": "ip_connectivity", "name": "TCP connection error", "pattern": "Connection refused|Connection timed out|No route to host|Network is unreachable", "severity": "WARNING", "action": "TCP connection could not be established.", "confirmed": false },
+
+    { "id": "AR-001", "category": "auto_recovery", "name": "PDP restarted by the app", "pattern": "Reiniciando PDP apos erro", "severity": "INFO", "counts_as_recovery": true, "action": "Automatic recovery after communication error.", "confirmed": true },
+    { "id": "AR-002", "category": "auto_recovery", "name": "Mobile data / SIM / modem restart", "pattern": "Reinicando dados moveis|Reiniciando dados moveis|Restarting SIM|Reiniciando modulo GPRS", "severity": "INFO", "counts_as_recovery": true, "action": "Terminal is trying to recover the connection.", "confirmed": false },
+    { "id": "AR-003", "category": "auto_recovery", "name": "Forced technology change", "pattern": "Mudanca de tecnologia solicitada", "severity": "INFO", "counts_as_recovery": true, "action": "Radio technology change requested by the connectivity layer.", "confirmed": false }
+  ],
+  "values": [
+    { "id": "VAL-CSQ", "category": "signal", "name": "Signal quality (+CSQ)", "pattern": "\\+CSQ: (\\d+),(\\d+)", "no_signal": [0, 99] },
+    { "id": "VAL-COPS", "category": "signal", "name": "Operator / technology (+COPS)", "pattern": "\\+COPS: (\\d)(?:,\\d,\"([^\"]*)\",(\\d+))?" },
+    { "id": "VAL-REG", "category": "registration", "name": "Registration status (+CREG/+CGREG/+CEREG)", "pattern": "\\+(CREG|CGREG|CEREG): (?:\\d,)?(\\d)|\\+(CGREG) status:(\\d)" }
+  ],
+  "sequences": [
+    { "id": "SEQ-001", "category": "data_session", "name": "LCP echo retries from terminal", "start": "Send LCP Echo Req", "reset": "LCP Echo Reply", "window_s": 60, "window_lines": 100, "min": 3, "severity": "WARNING", "action": "{n} LCP Echo Req sent in a short window: no answer from the other side.", "confirmed": false },
+    { "id": "SEQ-002", "category": "data_session", "name": "Burst of LCP echo from network", "start": "LCP Input code=LCP Echo Req", "window_s": 30, "window_lines": 300, "min": 5, "severity": "WARNING", "action": "{n} Echo Req received in {window}. Pattern seen before drops; engineering: stopped with LCPECHO=0,0.", "confirmed": true },
+    { "id": "SEQ-003", "category": "registration", "name": "Modem searching for network (AT+COPS? burst)", "start": "AT\\+COPS\\?", "window_s": 10, "window_lines": 60, "min": 5, "severity": "WARNING", "action": "{n} AT+COPS? in {window}: modem is looping while searching for network.", "confirmed": false }
+  ],
+  "tables": {
+    "cme": {
+      "3":  { "text": "operation not allowed", "severity": "IGNORE" },
+      "4":  { "text": "operation not supported", "severity": "WARNING" },
+      "10": { "text": "SIM not inserted", "severity": "ALERT" },
+      "11": { "text": "SIM PIN required", "severity": "ALERT" },
+      "13": { "text": "SIM failure", "severity": "ALERT" },
+      "30": { "text": "no network service", "severity": "ALERT" },
+      "148": { "text": "unspecified GPRS error", "severity": "ALERT" },
+      "default": { "text": "unmapped code", "severity": "WARNING" }
+    },
+    "sm_cause": {
+      "8": "operator determined barring", "26": "insufficient resources", "27": "missing or unknown APN",
+      "28": "unknown PDP address or type", "29": "user authentication failed", "30": "activation rejected by GGSN/PGW",
+      "31": "activation rejected, unspecified", "32": "service option not supported", "33": "requested service option not subscribed",
+      "34": "service option temporarily out of order", "35": "NSAPI already used", "38": "network failure",
+      "39": "reactivation requested", "43": "invalid PDP context / bearer", "50": "PDP type IPv4 only allowed",
+      "51": "PDP type IPv6 only allowed", "95": "semantically incorrect message", "100": "conditional IE error",
+      "111": "protocol error, unspecified", "112": "APN restriction value incompatible"
+    },
+    "act": { "0": "2G", "2": "3G", "6": "3G", "7": "4G", "15": "3G" },
+    "act_rank": { "0": 0, "2": 1, "6": 1, "15": 1, "7": 2 },
+    "reg_status": {
+      "0": { "text": "not registered", "severity": "ALERT_IF_PERSISTENT" },
+      "1": { "text": "registered, home", "severity": "OK" },
+      "2": { "text": "searching", "severity": "ALERT_IF_PERSISTENT" },
+      "3": { "text": "registration denied", "severity": "ALERT" },
+      "4": { "text": "unknown", "severity": "ALERT_IF_PERSISTENT" },
+      "5": { "text": "registered, roaming", "severity": "OK" },
+      "8": { "text": "emergency only", "severity": "ALERT_IF_PERSISTENT" }
+    }
+  }
+}
