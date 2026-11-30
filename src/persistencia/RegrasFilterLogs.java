@@ -43,6 +43,12 @@ public class RegrasFilterLogs {
         return texto.startsWith("﻿") ? texto.substring(1) : texto;
     }
 
+    // "Restore default rules": sobrescreve a cópia da pasta de dados com o padrão do JAR
+    public void restaurarPadrao() throws IOException {
+        Files.createDirectories(arquivo.getParent());
+        Files.writeString(arquivo, textoPadrao(), StandardCharsets.UTF_8);
+    }
+
     // Texto JSON das regras padrão embutidas no JAR (útil para "restaurar padrão")
     public static String textoPadrao() throws IOException {
         try (InputStream padrao = abrirPadrao()) {

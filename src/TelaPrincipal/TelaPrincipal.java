@@ -320,7 +320,6 @@ public class TelaPrincipal extends JFrame{
         painelLista.add(painelFiltros, BorderLayout.NORTH);
         painelLista.add(scrollLista, BorderLayout.CENTER);
         painelLista.setPreferredSize(new Dimension(220, 0));
-        add(painelLista, BorderLayout.WEST);
 
         JPanel painelDetalhes = new JPanel();
         painelDetalhes.setLayout(new BoxLayout(painelDetalhes, BoxLayout.Y_AXIS));
@@ -422,7 +421,17 @@ public class TelaPrincipal extends JFrame{
         JPanel painelCentral = new JPanel(new BorderLayout());
         painelCentral.add(painelDetalhes, BorderLayout.CENTER);
         painelCentral.add(painelInferior, BorderLayout.SOUTH);
-        add(painelCentral, BorderLayout.CENTER);
+
+        // Aba dos cadernos de comandos (como sempre foi) e aba do Filter Logs, que usa a mesma barra de conexão
+        JPanel abaCadernos = new JPanel(new BorderLayout());
+        abaCadernos.add(painelLista, BorderLayout.WEST);
+        abaCadernos.add(painelCentral, BorderLayout.CENTER);
+        PainelFiltroLogs painelFiltroLogs = new PainelFiltroLogs(this::plataformaSelecionada,
+                campoHost::getText, campoPorta::getText, campoLogin::getText);
+        JTabbedPane abas = new JTabbedPane();
+        abas.addTab("Notebooks", abaCadernos);
+        abas.addTab("Filter Logs", painelFiltroLogs);
+        add(abas, BorderLayout.CENTER);
 
         carregarTestes();
         carregarCadernos();
