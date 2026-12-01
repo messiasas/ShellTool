@@ -17,7 +17,7 @@ import java.util.function.Predicate;
 /* Monitor ao vivo do caderno Filter Logs (somente Prolin).
 Abre uma SEGUNDA sessão Telnet (a dos outros cadernos continua livre), limpa o logcat e acompanha
 "logcat -v time". A leitura, a montagem das linhas e o motor rodam em segundo plano; só os eventos
-vão para a tela, via publish()/process() na EDT. Nada é gravado no terminal.
+vão para a tela, via publish()/process() na EDT (Event Dispatch Thread) é a thread do Swing responsável pela tela. Nada é gravado no terminal.
 Stop: Ctrl+C no logcat e fecha a sessão. */
 public class MonitorLogcat extends SwingWorker<Void, LogEvent> {
 

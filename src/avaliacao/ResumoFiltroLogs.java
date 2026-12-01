@@ -13,6 +13,7 @@ import java.util.Map;
 
 /* Resumo e veredito de um teste do Filter Logs, calculado ao parar a captura (ou ao fim do "Analyze file").
 Usa os eventos já emitidos e os números que o motor guardou (CSQ, trocas de tecnologia, sessão de dados). */
+
 public class ResumoFiltroLogs {
 
     // Cadeia da causa provável no General Monitoring

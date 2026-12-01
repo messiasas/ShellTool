@@ -26,8 +26,10 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /* Motor do caderno Filter Logs: recebe UMA linha do logcat por vez e devolve os eventos que ela gerou.
+
 Não depende de Telnet nem de Swing: o monitor ao vivo e o "Analyze file" usam o mesmo motor.
 Não é thread-safe: cada captura usa a sua instância, sempre na mesma thread. */
+
 public class MotorFiltroLogs {
 
     // "MM-DD HH:MM:SS.mmm" no início da linha (formato logcat -v time)

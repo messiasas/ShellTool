@@ -16,9 +16,8 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.function.Consumer;
 
-/* Log bruto do Filter Logs (o logcat recebido, já mascarado), guardado no PC em ShellTool\filter_logs\.
-Durante a captura vai para um arquivo .tmp; ao final, conforme raw_log_keep do config.txt, vira .log ou é apagado.
-Nada disso é gravado no terminal. */
+/* guarda no PC o log completo da captura, já mascarado, na pasta ~/ShellTool/filter_logs\ */
+/* Em resumo: o repositório decide se o log fica, e o gravador escreve as linhas sem nunca derrubar a captura. */
 public class RepositorioLogsBrutos {
 
     private static final DateTimeFormatter FORMATO_NOME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");

@@ -7,8 +7,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/* Regras do caderno Filter Logs já lidas e validadas (persistencia.LeitorRegrasLog monta este objeto).
-Não depende de Gson: o motor (avaliacao) só enxerga estas classes. */
+/* o leitor transforma o JSON no ConjuntoRegrasLog, o painel entrega esse objeto ao motor,
+ e o motor consulta só ele para julgar cada linha. */
 public class ConjuntoRegrasLog {
 
     // Categorias conhecidas, na ordem da cadeia de causa provável (as três primeiras não entram na cadeia)

@@ -24,10 +24,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-/* Lê o JSON de regras do Filter Logs (Gson) e monta o ConjuntoRegrasLog.
-Cada regra é validada sozinha: regex que não compila, campo obrigatório faltando ou severidade
-desconhecida descartam SÓ aquela regra e geram uma mensagem em conjunto.problemas.
-Só um JSON ilegível (erro de sintaxe) impede a leitura e gera IOException. */
+/* O LeitorRegrasLog recebe o texto do JSON (entregue pelo RegrasFilterLogs), lê com a Gson e monta o ConjuntoRegrasLog que o motor usa. */
 public class LeitorRegrasLog {
 
     // Severidades aceitas dentro das tabelas (cme, reg_status...)

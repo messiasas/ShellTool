@@ -1,6 +1,7 @@
 package model;
 
-// Severidade de um evento do caderno Filter Logs. O nome do enum é o mesmo texto usado no JSON de regras
+/* Severidade de um evento do caderno Filter Logs. O nome do enum é o mesmo texto usado no JSON de regras
+Esse é o texto que aparece na coluna severidade da tabela*/
 public enum Severidade {
 
     ALERT("ALERT"),
@@ -13,7 +14,7 @@ public enum Severidade {
         this.rotulo = rotulo;
     }
 
-    // Texto do JSON para o enum; null se o texto não for uma severidade de evento
+    // esse metodo abaixo faz ponto com o JSON, se o que for inserido no JSON nao existir nessa classe, devolve erro
     public static Severidade deTexto(String texto) {
         if (texto == null) {
             return null;

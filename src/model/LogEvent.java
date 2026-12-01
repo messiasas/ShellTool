@@ -3,24 +3,28 @@ package model;
 import java.util.ArrayList;
 import java.util.List;
 
-/* Um aviso do caderno Filter Logs: uma regra casou com uma linha do logcat.
-O motor cria o evento numa thread de fundo e a tela o lê na EDT. Por isso o que muda depois
-de criado (linhas de contexto "depois" e o contador de repetições) é protegido por synchronized. */
+/* É um aviso: uma regra casou com uma linha do logcat */
+
+/* O MotorFiltroLogs cria um LogEvent (linha 262) sempre que uma regra casa com uma linha do logcat.
+O MonitorLogcat entrega esse objeto ao PainelFiltroLogs, que o mostra na tabela com a cor da severidade e exibe o contexto ao clicar */
+
 public class LogEvent {
 
     private final Severidade severidade;
     private final String idRegra;
     private final String nomeRegra;
     private final String categoria;
+
     // Horário como aparece no log (MM-DD HH:MM:SS.mmm); vazio se a linha não tinha
     private final String horario;
-    // Instante em ms usado para janelas de tempo; null se não houve horário no log até aqui
+
     private final Long instanteMs;
     private final long numeroLinha;
     private final String linha;
     private final String acao;
     private final boolean naoConfirmada;
     private final boolean contaRecuperacao;
+
     // Evento de IP ocorrido logo após uma queda da sessão de dados (consequência, não causa)
     private final boolean consequenciaQueda;
 

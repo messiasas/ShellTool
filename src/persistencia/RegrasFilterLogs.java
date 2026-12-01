@@ -6,10 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-/* Regras do caderno Filter Logs.
-O padrão vem embutido no JAR (/recursos/filter_logs/default_rules.json). Na primeira execução
-ele é copiado para a pasta de dados como filter_logs_rules.json; daí em diante o motor lê sempre
-essa cópia, para que o técnico possa editar as regras sem recompilar. */
+/* Regras que garantem a existencia do arquivo de regras filter_logs_rules.
+* Se nao existir, cria, e se for modificada, recompila e mentém. se clicado em 'Restore default rules' o ferramenta
+* retorna para as regras default do padrão JAR*/
 public class RegrasFilterLogs {
 
     private static final String RECURSO_PADRAO = "/recursos/filter_logs/default_rules.json";
