@@ -67,6 +67,7 @@ public class TelaPrincipal extends JFrame{
     private JButton botaoLimpar;
     private JButton botaoEditar;
     private JButton botaoExcluir;
+    private JButton botaoRegras;
 
     private JTextField campoHost;
     private JTextField campoPorta;
@@ -361,6 +362,10 @@ public class TelaPrincipal extends JFrame{
         botaoEditar = new JButton("Edit test");
         painelBotoes.add(Box.createHorizontalStrut(10));
         painelBotoes.add(botaoEditar);
+        botaoRegras = new JButton("Rules");
+        botaoRegras.setToolTipText("View and remove the rules of the selected test");
+        painelBotoes.add(Box.createHorizontalStrut(10));
+        painelBotoes.add(botaoRegras);
         botaoExcluir = new JButton("Delete test");
         painelBotoes.add(Box.createHorizontalStrut(10));
         painelBotoes.add(botaoExcluir);
@@ -373,7 +378,7 @@ public class TelaPrincipal extends JFrame{
         JPanel painelRetorno = new JPanel(new BorderLayout(0, 4));
         JPanel topoRetorno = new JPanel(new BorderLayout());
         topoRetorno.add(new JLabel("Output:"), BorderLayout.WEST);
-        botaoCriarRegra = new JButton("Create rule from selection");
+        botaoCriarRegra = new JButton("Create rules from selection");
         topoRetorno.add(botaoCriarRegra, BorderLayout.EAST);
         painelRetorno.add(topoRetorno, BorderLayout.NORTH);
 
@@ -461,6 +466,7 @@ public class TelaPrincipal extends JFrame{
 
         botaoEditar.addActionListener(e -> editarTeste());
         botaoExcluir.addActionListener(e -> excluirTeste());
+        botaoRegras.addActionListener(e -> gerenciarRegras());
         listaComandos.addKeyListener(new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
@@ -1472,74 +1478,134 @@ public class TelaPrincipal extends JFrame{
             return;
         }
 
-        JComboBox<Veredito> boxTipo = new JComboBox<>(new Veredito[]{Veredito.OK, Veredito.ALERTA, Veredito.FALHA});
-        JTextField campoPadrao = new JTextField(primeiraLinha(selecao), 35);
-        campoPadrao.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        JComboBox<String> boxTipo = new JComboBox<>(new String[]{
+                TIPO_OK, TIPO_ALERTA, TIPO_FALHA, TIPO_FALHA_SEM, TIPO_TODOS});
+        JTextArea campoPadroes = new JTextArea(String.join("\n", linhasPreenchidas(selecao)), 6, 45);
+        campoPadroes.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        JScrollPane rolagemPadroes = new JScrollPane(campoPadroes);
         JTextField campoRotulo = new JTextField(35);
         JCheckBox caixaRegex = new JCheckBox("Regular expression");
 
-        JPanel painel = new JPanel(new GridLayout(0, 1, 0, 4));
-        painel.add(new JLabel("Test: " + ultimoTeste.getNome() + " (" + ultimoTeste.getPlataforma() + ")"));
-        painel.add(new JLabel("Type:"));
-        painel.add(boxTipo);
-        painel.add(new JLabel("Pattern (the output must contain):"));
-        painel.add(campoPadrao);
-        painel.add(new JLabel("Label (optional):"));
-        painel.add(campoRotulo);
-        painel.add(caixaRegex);
+        JPanel painel = new JPanel();
+        painel.setLayout(new BoxLayout(painel, BoxLayout.Y_AXIS));
+        int qtdAtual = ultimoTeste.getRegras().size();
+        adicionarAlinhado(painel, new JLabel("Test: " + ultimoTeste.getNome() + " (" + ultimoTeste.getPlataforma()
+                + ") - currently " + qtdAtual + (qtdAtual == 1 ? " rule" : " rules")));
+        adicionarAlinhado(painel, new JLabel("Type:"));
+        adicionarAlinhado(painel, boxTipo);
+        adicionarAlinhado(painel, new JLabel("Patterns - one rule per line (optional per-line label: pattern => label):"));
+        adicionarAlinhado(painel, rolagemPadroes);
+        adicionarAlinhado(painel, new JLabel("Label for lines without their own (optional):"));
+        adicionarAlinhado(painel, campoRotulo);
+        adicionarAlinhado(painel, caixaRegex);
 
-        String padrao;
+        List<Regra> novas;
         while (true) {
-            int opcao = JOptionPane.showConfirmDialog(this, painel, "Create rule",
+            int opcao = JOptionPane.showConfirmDialog(this, painel, "Create rules",
                     JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
             if (opcao != JOptionPane.OK_OPTION) {
                 return;
             }
-            padrao = campoPadrao.getText().trim();
-            if (padrao.isEmpty()) {
-                JOptionPane.showMessageDialog(this, "The pattern is required.");
+            List<String> linhas = linhasPreenchidas(campoPadroes.getText());
+            if (linhas.isEmpty()) {
+                JOptionPane.showMessageDialog(this, "At least one pattern is required.");
                 continue;
             }
-            if (padrao.contains(" => ")) {
-                JOptionPane.showMessageDialog(this, "The pattern cannot contain \" => \".");
-                continue;
-            }
-            if (caixaRegex.isSelected()) {
-                try {
-                    Pattern.compile(padrao);
-                } catch (PatternSyntaxException ex) {
-                    JOptionPane.showMessageDialog(this, "Invalid regular expression:\n" + ex.getDescription());
-                    continue;
+            String erro = null;
+            novas = new ArrayList<>();
+            String tipo = (String) boxTipo.getSelectedItem();
+            String rotuloPadrao = campoRotulo.getText().trim();
+            boolean regex = caixaRegex.isSelected();
+
+            for (String linha : linhas) {
+                String padrao = linha;
+                String rotulo = rotuloPadrao;
+                int separador = linha.lastIndexOf(" => ");
+                if (separador >= 0) {
+                    padrao = linha.substring(0, separador).trim();
+                    rotulo = linha.substring(separador + 4).trim();
                 }
+                if (padrao.isEmpty()) {
+                    erro = "Empty pattern in line:\n" + linha;
+                    break;
+                }
+                if (regex) {
+                    try {
+                        Pattern.compile(padrao);
+                    } catch (PatternSyntaxException ex) {
+                        erro = "Invalid regular expression:\n" + padrao + "\n" + ex.getDescription();
+                        break;
+                    }
+                }
+                switch (tipo) {
+                    case TIPO_OK:
+                        novas.add(new Regra(Veredito.OK, padrao, rotulo, regex));
+                        break;
+                    case TIPO_ALERTA:
+                        novas.add(new Regra(Veredito.ALERTA, padrao, rotulo, regex));
+                        break;
+                    case TIPO_FALHA:
+                        novas.add(new Regra(Veredito.FALHA, padrao, rotulo, regex));
+                        break;
+                    default: // FALHA_SEM e TODOS
+                        novas.add(new Regra(Veredito.FALHA, padrao, rotulo, regex, true));
+                        break;
+                }
+            }
+            if (erro != null) {
+                JOptionPane.showMessageDialog(this, erro);
+                continue;
+            }
+            // "Todos obrigatórios": as falha_sem rodam antes do OK, então o OK só é alcançado com todos presentes
+            if (TIPO_TODOS.equals(tipo)) {
+                Regra primeira = novas.get(0);
+                String rotuloOk = novas.size() == 1 ? "Found" : "All " + novas.size() + " patterns found";
+                novas.add(new Regra(Veredito.OK, primeira.getPadrao(), rotuloOk, primeira.isRegex()));
             }
             break;
         }
 
-        Regra regra = new Regra((Veredito) boxTipo.getSelectedItem(), padrao,
-                campoRotulo.getText().trim(), caixaRegex.isSelected());
-        ultimoTeste.adicionarRegra(regra);
+        ultimoTeste.getRegras().addAll(novas);
 
         try {
             repositorio.salvar(todosComandos);
         } catch (IOException ex) {
-            ultimoTeste.getRegras().remove(regra);
+            ultimoTeste.getRegras().removeAll(novas);
             JOptionPane.showMessageDialog(this,
                     "Error saving the tests file:\n" + ex.getMessage(),
                     "Error", JOptionPane.ERROR_MESSAGE);
             return;
         }
 
+        StringBuilder resumo = new StringBuilder();
+        for (Regra r : novas) {
+            resumo.append("\n").append(r);
+        }
         JOptionPane.showMessageDialog(this,
-                "Rule added to test \"" + ultimoTeste.getNome() + "\":\n" + regra);
+                novas.size() + (novas.size() == 1 ? " rule" : " rules") + " added to test \""
+                        + ultimoTeste.getNome() + "\":" + resumo);
     }
 
-    private String primeiraLinha(String texto) {
-        for (String linha : texto.split("\n")) {
+    private static final String TIPO_OK = "OK if found";
+    private static final String TIPO_ALERTA = "WARNING if found";
+    private static final String TIPO_FALHA = "FAIL if found";
+    private static final String TIPO_FALHA_SEM = "FAIL if missing";
+    private static final String TIPO_TODOS = "All required (FAIL if any is missing, OK if all found)";
+
+    private static void adicionarAlinhado(JPanel painel, JComponent componente) {
+        componente.setAlignmentX(Component.LEFT_ALIGNMENT);
+        painel.add(componente);
+        painel.add(Box.createVerticalStrut(4));
+    }
+
+    private static List<String> linhasPreenchidas(String texto) {
+        List<String> linhas = new ArrayList<>();
+        for (String linha : texto.split("\r?\n")) {
             if (!linha.isBlank()) {
-                return linha.trim();
+                linhas.add(linha.trim());
             }
         }
-        return texto.trim();
+        return linhas;
     }
 
     private void registrarTeste() {
@@ -1724,6 +1790,212 @@ public class TelaPrincipal extends JFrame{
         todosComandos = novaLista;
         atualizarLista();
         selecionarNaLista(novo);
+    }
+
+    private void gerenciarRegras() {
+        Comando selecionado = listaComandos.getSelectedValue();
+        if (selecionado == null) {
+            JOptionPane.showMessageDialog(this, "Select a test from the list to see its rules.");
+            return;
+        }
+        if (!arquivoCarregado) {
+            JOptionPane.showMessageDialog(this,
+                    "The tests file was not read correctly when the program started.\n"
+                            + "To avoid erasing the existing tests, nothing will be changed.",
+                    "Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        DefaultListModel<Regra> modelo = new DefaultListModel<>();
+        for (Regra r : selecionado.getRegras()) {
+            modelo.addElement(r);
+        }
+        JList<Regra> listaRegras = new JList<>(modelo);
+        listaRegras.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        listaRegras.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        listaRegras.setVisibleRowCount(10);
+        JScrollPane rolagem = new JScrollPane(listaRegras);
+        rolagem.setPreferredSize(new Dimension(600, 220));
+
+        JLabel rotuloQtd = new JLabel();
+        Runnable atualizarQtd = () -> rotuloQtd.setText(modelo.size() == 0
+                ? "No rules (the verdict will use the general rules and the exit code)."
+                : modelo.size() + (modelo.size() == 1 ? " rule" : " rules"));
+        atualizarQtd.run();
+
+        JButton botaoEditarRegra = new JButton("Edit selected");
+        botaoEditarRegra.setEnabled(false);
+        Runnable editarSelecionada = () -> {
+            int indice = listaRegras.getSelectedIndex();
+            if (indice < 0) {
+                return;
+            }
+            Regra editada = editarRegra(listaRegras, modelo.get(indice));
+            if (editada != null) {
+                modelo.set(indice, editada);
+                listaRegras.setSelectedIndex(indice);
+            }
+        };
+        botaoEditarRegra.addActionListener(e -> editarSelecionada.run());
+        listaRegras.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() == 2 && listaRegras.locationToIndex(e.getPoint()) >= 0) {
+                    editarSelecionada.run();
+                }
+            }
+        });
+
+        JButton botaoRemover = new JButton("Remove selected");
+        botaoRemover.setEnabled(false);
+        listaRegras.addListSelectionListener(e -> {
+            botaoRemover.setEnabled(!listaRegras.isSelectionEmpty());
+            botaoEditarRegra.setEnabled(listaRegras.getSelectedIndices().length == 1);
+        });
+        botaoRemover.addActionListener(e -> {
+            int[] indices = listaRegras.getSelectedIndices();
+            for (int i = indices.length - 1; i >= 0; i--) {
+                modelo.remove(indices[i]);
+            }
+            atualizarQtd.run();
+        });
+
+        JPanel rodape = new JPanel(new BorderLayout());
+        rodape.add(rotuloQtd, BorderLayout.WEST);
+        JPanel botoesRegras = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        botoesRegras.add(botaoEditarRegra);
+        botoesRegras.add(botaoRemover);
+        rodape.add(botoesRegras, BorderLayout.EAST);
+
+        JPanel painel = new JPanel(new BorderLayout(0, 6));
+        painel.add(new JLabel("Rules of \"" + selecionado.getNome() + "\" (" + selecionado.getPlataforma()
+                + ") - double-click or Edit to change a rule. Changes are saved only on OK."), BorderLayout.NORTH);
+        painel.add(rolagem, BorderLayout.CENTER);
+        painel.add(rodape, BorderLayout.SOUTH);
+        painel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+
+        JTabbedPane abas = new JTabbedPane();
+        abas.addTab("Rules", painel);
+        abas.addTab("How to create rules", criarAjudaRegras());
+        abas.setPreferredSize(new Dimension(780, 480));
+
+        int opcao = JOptionPane.showConfirmDialog(this, abas, "Test rules",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+        if (opcao != JOptionPane.OK_OPTION) {
+            return;
+        }
+
+        List<Regra> anteriores = new ArrayList<>(selecionado.getRegras());
+        List<Regra> restantes = new ArrayList<>();
+        for (int i = 0; i < modelo.size(); i++) {
+            restantes.add(modelo.get(i));
+        }
+        // Regra não tem equals: regra editada é um objeto novo, então a comparação detecta edições e remoções
+        if (restantes.equals(anteriores)) {
+            return;
+        }
+        selecionado.setRegras(restantes);
+
+        try {
+            repositorio.salvar(todosComandos);
+        } catch (IOException ex) {
+            selecionado.setRegras(anteriores);
+            JOptionPane.showMessageDialog(this,
+                    "Error saving the tests file:\n" + ex.getMessage(),
+                    "Error", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        int removidas = anteriores.size() - restantes.size();
+        int editadas = 0;
+        for (Regra r : restantes) {
+            if (!anteriores.contains(r)) {
+                editadas++;
+            }
+        }
+        JOptionPane.showMessageDialog(this, "Rules of test \"" + selecionado.getNome() + "\" saved: "
+                + editadas + " edited, " + removidas + " removed.");
+    }
+
+    private static final String[] TIPOS_EDICAO = {"OK", "WARNING", "FAIL", "FAIL if missing"};
+
+    // Diálogo para editar uma regra; devolve a nova regra ou null se cancelar
+    private Regra editarRegra(Component pai, Regra original) {
+        JComboBox<String> boxTipo = new JComboBox<>(TIPOS_EDICAO);
+        if (original.isAusencia()) {
+            boxTipo.setSelectedIndex(3);
+        } else if (original.getTipo() == Veredito.FALHA) {
+            boxTipo.setSelectedIndex(2);
+        } else if (original.getTipo() == Veredito.ALERTA) {
+            boxTipo.setSelectedIndex(1);
+        } else {
+            boxTipo.setSelectedIndex(0);
+        }
+        JTextField campoPadrao = new JTextField(original.getPadrao(), 45);
+        campoPadrao.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        JTextField campoRotulo = new JTextField(original.getRotulo(), 45);
+        JCheckBox caixaRegex = new JCheckBox("Regular expression", original.isRegex());
+
+        JPanel painel = new JPanel();
+        painel.setLayout(new BoxLayout(painel, BoxLayout.Y_AXIS));
+        adicionarAlinhado(painel, new JLabel("Type:"));
+        adicionarAlinhado(painel, boxTipo);
+        adicionarAlinhado(painel, new JLabel("Pattern:"));
+        adicionarAlinhado(painel, campoPadrao);
+        adicionarAlinhado(painel, new JLabel("Label (optional):"));
+        adicionarAlinhado(painel, campoRotulo);
+        adicionarAlinhado(painel, caixaRegex);
+
+        while (true) {
+            int opcao = JOptionPane.showConfirmDialog(pai, painel, "Edit rule",
+                    JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE);
+            if (opcao != JOptionPane.OK_OPTION) {
+                return null;
+            }
+            String padrao = campoPadrao.getText().trim();
+            String rotulo = campoRotulo.getText().trim();
+            if (padrao.isEmpty()) {
+                JOptionPane.showMessageDialog(pai, "The pattern is required.");
+                continue;
+            }
+            if (padrao.contains(" => ") || rotulo.contains(" => ")) {
+                JOptionPane.showMessageDialog(pai, "The pattern and the label cannot contain \" => \".");
+                continue;
+            }
+            boolean regex = caixaRegex.isSelected();
+            if (regex) {
+                try {
+                    Pattern.compile(padrao);
+                } catch (PatternSyntaxException ex) {
+                    JOptionPane.showMessageDialog(pai, "Invalid regular expression:\n" + ex.getDescription());
+                    continue;
+                }
+            }
+            switch (boxTipo.getSelectedIndex()) {
+                case 0:  return new Regra(Veredito.OK, padrao, rotulo, regex);
+                case 1:  return new Regra(Veredito.ALERTA, padrao, rotulo, regex);
+                case 2:  return new Regra(Veredito.FALHA, padrao, rotulo, regex);
+                default: return new Regra(Veredito.FALHA, padrao, rotulo, regex, true);
+            }
+        }
+    }
+
+    // Aba de ajuda da janela "Test rules"; o texto fica em recursos/ajuda_regras.html
+    private JComponent criarAjudaRegras() {
+        JEditorPane ajuda = new JEditorPane();
+        ajuda.setEditable(false);
+        ajuda.setContentType("text/html");
+        try (java.io.InputStream in = getClass().getResourceAsStream("/recursos/ajuda_regras.html")) {
+            if (in == null) {
+                throw new IOException("recursos/ajuda_regras.html not found");
+            }
+            ajuda.setText(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (IOException ex) {
+            ajuda.setContentType("text/plain");
+            ajuda.setText("Could not load the help: " + ex.getMessage());
+        }
+        ajuda.setCaretPosition(0);
+        return new JScrollPane(ajuda);
     }
 
     private void editarTeste() {

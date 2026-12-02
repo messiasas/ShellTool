@@ -1,0 +1,152 @@
+<html>
+<head>
+<style>
+body { font-family: sans-serif; font-size: 11px; margin: 8px; }
+h2 { font-size: 14px; margin-top: 14px; margin-bottom: 4px; color: #1a4f8a; }
+h3 { font-size: 12px; margin-top: 10px; margin-bottom: 2px; }
+code { font-family: monospace; font-size: 11px; color: #8a1a1a; }
+pre { font-family: monospace; font-size: 11px; background-color: #f2f2f2; margin: 4px 0px 4px 0px; padding: 4px; }
+td { font-size: 11px; vertical-align: top; padding: 2px 6px 2px 6px; }
+th { font-size: 11px; text-align: left; background-color: #e4e4e4; padding: 2px 6px 2px 6px; }
+.nota { color: #555555; }
+</style>
+</head>
+<body>
+
+<h2>1. What a rule is</h2>
+<p>A rule looks for a pattern in the output of a test and decides the verdict (OK, WARNING or FAIL).
+A test can have as many rules as you want. In the <b>Rules</b> tab each one appears as:</p>
+<pre>TYPE: [re:]pattern [=&gt; label]</pre>
+<table border="1" cellspacing="0">
+<tr><th>Part</th><th>Meaning</th></tr>
+<tr><td><code>TYPE</code></td><td><b>OK</b>, <b>WARNING</b> or <b>FAIL</b>: verdict when the pattern is found.<br>
+<b>FAIL_IF_MISSING</b>: FAIL when the pattern is <i>not</i> found.</td></tr>
+<tr><td><code>re:</code></td><td>Present only when the pattern is a regular expression (the "Regular expression" box was checked).</td></tr>
+<tr><td><code>pattern</code></td><td>What to look for. Without <code>re:</code> it is plain text: the output only has to <i>contain</i> it.</td></tr>
+<tr><td><code>=&gt; label</code></td><td>Optional. Text shown in the result. Without a label, the result shows the output line where the rule matched.</td></tr>
+</table>
+<p>Example: <code>OK: re:inet6 [0-9a-f:]+/\d+ scope global =&gt; Global IPv6</code> means
+"if the output has a global IPv6 address, the verdict is OK and the detail is <i>Global IPv6</i>".</p>
+
+<h2>2. How to create rules</h2>
+<ol>
+<li>Run the test from the list.</li>
+<li>In the output area, select the line(s) you care about (several lines are allowed).</li>
+<li>Click <b>Create rules from selection</b>. Each line of the box becomes one rule; edit, delete or add lines as you want.</li>
+<li>Choose the type:
+  <ul>
+  <li><b>OK if found</b> / <b>WARNING if found</b> / <b>FAIL if found</b></li>
+  <li><b>FAIL if missing</b>: the text must be present</li>
+  <li><b>All required</b>: FAIL if any line is missing, OK if all of them are found</li>
+  </ul></li>
+<li>Optional: a label for all lines, or a label per line with <code>pattern =&gt; label</code>.</li>
+<li>Check <b>Regular expression</b> only if the patterns are regular expressions (section 4).</li>
+</ol>
+<p>To change rules: select the test and click <b>Rules</b>. In the <b>Rules</b> tab:</p>
+<ul>
+<li><b>Edit</b>: double-click a rule (or select it and click <b>Edit selected</b>) to change its type, pattern, label or the regular expression option.</li>
+<li><b>Remove</b>: select one or more rules and click <b>Remove selected</b>.</li>
+</ul>
+<p>Nothing is saved until you click <b>OK</b>; <b>Cancel</b> discards all the changes.</p>
+
+<h2>3. Order the rules are checked</h2>
+<ol>
+<li><b>FAIL</b> rules (pattern found)</li>
+<li><b>FAIL_IF_MISSING</b> rules (pattern not found)</li>
+<li><b>WARNING</b> rules</li>
+<li><b>OK</b> rules</li>
+<li>If no rule matched: general rules of the tool (network unreachable, 100% packet loss, permission denied...) and then the exit code of the command.</li>
+</ol>
+<p>The first rule that matches decides the verdict. So an OK rule is only reached when no FAIL or WARNING rule matched,
+and "All required" works because the FAIL_IF_MISSING rules are checked before the OK rule.</p>
+
+<h2>4. Plain text or regular expression?</h2>
+<p>Use <b>plain text</b> when the text is always the same (<code>state UP</code>, a specific MAC address).
+Use a <b>regular expression</b> when part of it changes (any IP, any MAC, any number).</p>
+<p>A regular expression also only has to appear <i>somewhere</i> in the output; it does not have to match the whole line.
+Uppercase and lowercase are different, unless the pattern starts with <code>(?i)</code>.</p>
+
+<h3>Special characters</h3>
+<table border="1" cellspacing="0">
+<tr><th>Write</th><th>Meaning</th><th>Example</th></tr>
+<tr><td><code>.</code></td><td>any character (except line break)</td><td><code>a.c</code> matches abc, a-c</td></tr>
+<tr><td><code>\.</code> <code>\[</code> <code>\]</code> <code>\(</code></td><td>the character itself</td><td><code>127\.0\.0\.1</code></td></tr>
+<tr><td><code>[0-9a-f]</code></td><td>one character from the list</td><td>one hexadecimal digit</td></tr>
+<tr><td><code>\d</code></td><td>one digit 0-9</td><td><code>\d+</code> = a number</td></tr>
+<tr><td><code>\s</code> / <code>\S</code></td><td>a space / anything but a space</td><td><code>\S+</code> = a "word" with no spaces</td></tr>
+<tr><td><code>+</code> <code>*</code> <code>?</code></td><td>1 or more / 0 or more / optional</td><td><code>ms?</code> matches m and ms</td></tr>
+<tr><td><code>{2}</code> <code>{1,3}</code> <code>{3,}</code></td><td>exactly 2 / 1 to 3 / 3 or more times</td><td><code>\d{1,3}</code></td></tr>
+<tr><td><code>( )</code></td><td>group</td><td><code>(:[0-9a-f]{2}){5}</code></td></tr>
+<tr><td><code>a|b</code></td><td>a or b</td><td><code>wlan0|eth0</code></td></tr>
+<tr><td><code>^</code></td><td>start of a line</td><td><code>^\d+: wlan0:</code></td></tr>
+<tr><td><code>\b</code></td><td>word boundary</td><td><code>\bUP\b</code> does not match LOWER_UP</td></tr>
+<tr><td><code>.*</code></td><td>anything, on the same line</td><td><code>wlan0:.*NO-CARRIER</code></td></tr>
+<tr><td><code>\n</code></td><td>line break</td><td>section 6</td></tr>
+<tr><td><code>(?i)</code></td><td>at the start: ignore case</td><td><code>(?i)error</code></td></tr>
+</table>
+<p class="nota">The characters <code>. [ ] ( ) { } | ? * + ^ $ \</code> are special. To look for one of them, put <code>\</code> before it.
+Common mistake: <code>link/[519]</code> as a regular expression means "link/ followed by 5, 1 or 9" and does not match
+<code>link/[519]</code>. The right pattern is <code>link/\[519\]</code>.</p>
+
+<h2>5. Examples (output of <code>ip addr show</code>)</h2>
+<p>Sample output used in the examples:</p>
+<pre>3: seth_lte0: &lt;NOARP,UP,LOWER_UP&gt; mtu 1500 qdisc pfifo_fast qlen 1000
+    link/[519] ee:e1:b2:6b:e2:b2 brd ff:ff:ff:ff:ff:ff
+    inet6 2804:18:86c:631b::1/64 scope global dynamic
+    inet6 fe80::1/64 scope link flags 02
+4: seth_lte1: &lt;&gt; mtu 1500 qdisc noop qlen 1000
+    link/[519] d2:e9:60:e4:b5:da brd ff:ff:ff:ff:ff:ff
+17: wlan0: &lt;NO-CARRIER,BROADCAST,MULTICAST,UP,LOWER_UP&gt; mtu 1500 qdisc pfifo_fast qlen 1000
+    link/ether a0:44:b7:9a:0b:d2 brd ff:ff:ff:ff:ff:ff</pre>
+
+<table border="1" cellspacing="0">
+<tr><th>Goal</th><th>Type</th><th>Regex?</th><th>Pattern</th></tr>
+<tr><td>A specific MAC must exist</td><td>FAIL if missing</td><td>no</td><td><code>d2:e9:60:e4:b5:da</code></td></tr>
+<tr><td>Three MACs must all exist</td><td>All required</td><td>no</td><td>one MAC per line</td></tr>
+<tr><td>Any one of three MACs is enough</td><td>OK if found</td><td>yes</td><td><code>d2:e9:60:e4:b5:da|96:2f:e8:f0:61:25|f6:39:3b:99:d9:13</code></td></tr>
+<tr><td>Interface seth_lte1 exists (and not seth_lte10, 11...)</td><td>FAIL if missing</td><td>no</td><td><code>seth_lte1:</code></td></tr>
+<tr><td>Any MAC address</td><td>OK if found</td><td>yes</td><td><code>[0-9a-f]{2}(:[0-9a-f]{2}){5}</code></td></tr>
+<tr><td>A MAC on an LTE interface</td><td>OK if found</td><td>yes</td><td><code>link/\[519\] [0-9a-f]{2}(:[0-9a-f]{2}){5}</code></td></tr>
+<tr><td>seth_lte0 is up</td><td>FAIL if missing</td><td>yes</td><td><code>seth_lte0:.*LOWER_UP =&gt; LTE0 up</code></td></tr>
+<tr><td>WiFi has no carrier</td><td>WARNING if found</td><td>yes</td><td><code>wlan0:.*NO-CARRIER =&gt; WiFi not connected</code></td></tr>
+<tr><td>WiFi interface is UP</td><td>FAIL if missing</td><td>yes</td><td><code>wlan0:.*\bUP\b</code></td></tr>
+<tr><td>There is a global IPv6 address</td><td>OK if found</td><td>yes</td><td><code>inet6 [0-9a-f:]+/\d+ scope global</code></td></tr>
+<tr><td>There is a global IPv4 address</td><td>FAIL if missing</td><td>yes</td><td><code>inet \d+\.\d+\.\d+\.\d+/\d+ scope global</code></td></tr>
+<tr><td>An MTU different from 1500</td><td>WARNING if found</td><td>yes</td><td><code>mtu (?!1500)\d+</code></td></tr>
+<tr><td>Interface line, whatever its number</td><td>FAIL if missing</td><td>yes</td><td><code>^\d+: wlan0:</code></td></tr>
+</table>
+
+<h3>Other commands</h3>
+<table border="1" cellspacing="0">
+<tr><th>Goal</th><th>Type</th><th>Regex?</th><th>Pattern</th></tr>
+<tr><td>Ping: total loss</td><td>FAIL if found</td><td>yes</td><td><code>\b100% packet loss</code></td></tr>
+<tr><td>Ping: some loss (1% to 99%)</td><td>WARNING if found</td><td>yes</td><td><code>\b[1-9][0-9]?% packet loss</code></td></tr>
+<tr><td>Ping: latency of 100 ms or more</td><td>WARNING if found</td><td>yes</td><td><code>time=\d{3,}(\.\d+)? ms</code></td></tr>
+<tr><td>Ping: got replies</td><td>OK if found</td><td>yes</td><td><code>bytes from</code> (plain text also works)</td></tr>
+<tr><td>Any error word, any case</td><td>FAIL if found</td><td>yes</td><td><code>(?i)error|failed|timeout</code></td></tr>
+<tr><td>AT command: registered on the network</td><td>FAIL if missing</td><td>yes</td><td><code>\+CREG: \d,(1|5)</code></td></tr>
+</table>
+
+<h2>6. Advanced: looking across lines</h2>
+<p><code>.*</code> stops at the end of the line. To check something on the lines <i>below</i> an interface
+(for example, "seth_lte0 has a global IPv6"), walk only through the indented lines of that interface:</p>
+<pre>seth_lte0:.*\n(\s+.*\n)*?\s+inet6 \S+ scope global</pre>
+<table border="1" cellspacing="0">
+<tr><td><code>seth_lte0:.*\n</code></td><td>the interface line, up to its end</td></tr>
+<tr><td><code>(\s+.*\n)*?</code></td><td>zero or more lines that start with a space (still the same interface)</td></tr>
+<tr><td><code>\s+inet6 \S+ scope global</code></td><td>the line with the global IPv6</td></tr>
+</table>
+<p class="nota">Avoid <code>(?s)seth_lte0:.*scope global</code>: with <code>(?s)</code> the <code>.</code> also crosses lines and
+the pattern can match a "scope global" that belongs to another interface further down.</p>
+
+<h2>7. Tips</h2>
+<ul>
+<li>Start from the real output: select it, then replace only the part that changes with a pattern.</li>
+<li>Be specific: <code>seth_lte1:</code> instead of <code>seth_lte1</code>, <code>\bUP\b</code> instead of <code>UP</code>.</li>
+<li>An invalid regular expression (for example a <code>[</code> without <code>]</code>) is refused when you create the rule.</li>
+<li>To try a regular expression before creating the rule, use regex101.com with the <b>Java</b> flavor and the <b>m</b> (multiline) flag, which is how this tool checks rules.</li>
+<li>The rules are saved in <code>testes.txt</code>, in the tool's data folder (keys <code>ok=</code>, <code>alerta=</code>, <code>falha=</code>, <code>falha_sem=</code>).</li>
+</ul>
+
+</body>
+</html>
