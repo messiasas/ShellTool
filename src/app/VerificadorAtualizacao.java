@@ -19,14 +19,18 @@ public class VerificadorAtualizacao {
     // Retorna a atualização (versão + link do .exe) ou null se não houver
     public static Atualizacao buscarAtualizacao() {
         try {
-            HttpClient cliente = HttpClient.newHttpClient();
+            HttpClient cliente = HttpClient.newBuilder()
+                    .followRedirects(HttpClient.Redirect.NORMAL)
+                    .build();
             HttpRequest req = HttpRequest.newBuilder(URI.create(URL_RELEASE))
                     .header("Accept", "application/vnd.github+json")
+                    .header("User-Agent", "ShellTool-Updater")
                     .timeout(Duration.ofSeconds(10))
                     .build();
 
             HttpResponse<String> resposta = cliente.send(req, HttpResponse.BodyHandlers.ofString());
             if (resposta.statusCode() != 200) {
+                System.err.println("Verificação de atualização: HTTP " + resposta.statusCode() + " em " + URL_RELEASE);
                 return null;
             }
             String json = resposta.body();
@@ -39,6 +43,8 @@ public class VerificadorAtualizacao {
                 if (compararVersoes(remota, Versao.ATUAL) > 0) {
                     return new Atualizacao(remota, mUrl.group(1));
                 }
+            } else {
+                System.err.println("Verificação de atualização: release sem tag_name ou sem asset .exe");
             }
         } catch (Exception e) {
             System.err.println("Falha ao verificar atualização: " + e.getMessage());

@@ -364,6 +364,9 @@ public class RepositorioTestes {
         novo(p, ANDROID, "IP addresses", "ip addr show", "Shows IPs and the CLAT v4- interface",
                 "ok=re:v4- => CLAT active",
                 "ok=re:inet6 [23][0-9a-f]{3}: => Global IPv6 present");
+
+
+
         novo(p, ANDROID, "IPv4 routes (all tables)", "ip route show table all",
                 "Android uses one table per network",
                 "falha_sem=re:(?m)^default => No IPv4 route",
@@ -378,6 +381,31 @@ public class RepositorioTestes {
         novo(p, ANDROID, "CLAT state", "dumpsys connectivity | grep -i -E \"clat|Nat464|v4-\"",
                 "Checks CLAT and the NAT64 prefix",
                 "informativo=sim");
+
+
+
+
+        novo(p, ANDROID, "P2A11 - Ip addr show ccmni0","ip addr show ccmni0","Show IP adress ipv4/ipv6 and state of interface mobile (ccmni0)",
+                "ok=re:inet6 => received a global IPv6 address from the carrier");
+
+        novo(p, ANDROID, "P2A11 - ip -6 addr show ccmni0","ip addr show ccmni0","Show IP adress ipv6 and state of interface mobile (ccmni0)",
+                "ok=re:inet6 => received a global IPv6 address from the carrier");
+
+        novo(p, ANDROID, "P2A11 - ip route show table all dev v4-ccmni0","ip route show table all dev v4-ccmni0","IPv4 traffic from the terminal exits to the internet",
+                "ok=re:default via 192 => IPv4 traffic from the terminal");
+
+
+        novo(p, ANDROID, "P2A11 - ip -6 route show table all dev ccmni0","ip -6 route show table all dev ccmni0","IPv6 goes out through ccmni0 towards the operator's gateway (fe80::5)",
+                "ok=re:default via fe8 => default via fe80");
+
+
+        novo(p, ANDROID, "P2A11 - ip addr show ccmni0 | grep \"inet \"","ip addr show ccmni0 | grep \"inet \" || echo \"No IPv4 address on ccmni0 (IPv6-only)\"","Equivalent: ip addr show ccmni0 | findstr \"inet \". The ccmni0 interface does not have an IPv4 address. The operator delivered an IPv6-only connection.",
+                "informativo=sim => ccmni0 does not have an assigned IPv4 address.");
+
+        novo(p, ANDROID, "P2A11 - ip -6 addr show ccmni0 | grep \"inet6\"","ip -6 addr show ccmni0 | grep \"inet6\"","It proves that the terminal has IPv6 to access the internet.",
+                "ok=re:2804 => Public operator Pv6 (global scope) identified");
+
+
 
         novo(p, ANDROID, "Ping IPv4 Google", "ping -c 3 8.8.8.8", "Works via CLAT on IPv6-only networks",
                 regrasPing("IPv4"));

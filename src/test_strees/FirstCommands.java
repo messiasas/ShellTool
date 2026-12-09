@@ -97,7 +97,7 @@ public class FirstCommands {
         System.out.println("[Outros cadernos]");
         for(Comando t: comando_list){
             if(!t.getCaderno().equals("Telecom")){
-                System.out.println(t.getNome()+" - "+c.getDescricao());
+                System.out.println(t.getNome()+" - "+t.getDescricao());
             }
         }
 

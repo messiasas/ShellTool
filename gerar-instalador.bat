@@ -1,5 +1,5 @@
 @echo off
-set VERSAO=1.0.9
+set VERSAO=1.1.1
 set UUID=4f2d856d-3f99-420a-8e1a-2c898c54020a
 
 C:\Users\filipe.silva.PAXBR\.jdks\ms-17.0.20.1\bin\jpackage ^
