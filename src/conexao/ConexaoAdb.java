@@ -80,6 +80,41 @@ public class ConexaoAdb {
         leitor.start();
     }
 
+    /* Roda "adb <args...>" e espera terminar (até timeoutSeg). Devolve a saída (stdout + stderr) em UTF-8,
+    sem o marcador __RC__; vazio se o adb não terminar a tempo. Usado pelo Prepare Terminals. */
+    public String rodar(int timeoutSeg, String... args) throws IOException {
+        List<String> comando = new ArrayList<>();
+        comando.add(adb);
+        comando.addAll(List.of(args));
+        ProcessBuilder pb = new ProcessBuilder(comando);
+        pb.redirectErrorStream(true);
+        Process p = pb.start();
+
+        // A saída é lida em outra thread para o timeout valer mesmo se o adb travar sem escrever nada
+        byte[][] saida = new byte[1][];
+        Thread leitor = new Thread(() -> {
+            try {
+                saida[0] = p.getInputStream().readAllBytes();
+            } catch (IOException e) {
+                saida[0] = new byte[0];
+            }
+        });
+        leitor.setDaemon(true);
+        leitor.start();
+        try {
+            if (!p.waitFor(timeoutSeg, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return "";
+            }
+            leitor.join(2000);
+        } catch (InterruptedException e) {
+            p.destroyForcibly();
+            Thread.currentThread().interrupt();
+            return "";
+        }
+        return saida[0] == null ? "" : new String(saida[0], StandardCharsets.UTF_8).replace("\r", "").trim();
+    }
+
     public void cancelar() {
         Process p = processo;
         if (p != null) {

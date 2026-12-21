@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -118,6 +119,9 @@ public class Configuracao {
                 "",
                 "# Filter Logs: raw logs older than this many days are deleted when the program starts (0 = never delete)",
                 "raw_log_retention_days=" + PADRAO_RAW_LOG_RETENTION_DAYS,
+                "",
+                "# Prepare Terminals: path to sunmiboot.exe (flashes the OS). Empty = search C:\\Ferramentas\\Sunmi",
+                "sunmiboot=",
                 "");
         Files.writeString(arquivo, texto.replace("\n", "\r\n"), StandardCharsets.UTF_8);
     }
@@ -188,20 +192,37 @@ public class Configuracao {
         return valor("cmd_pn_android", PADRAO_CMD_PN);
     }
 
+    // Prepare Terminals: caminho do sunmiboot.exe; vazio = procurar nas ferramentas da Sunmi (C:\Ferramentas\Sunmi)
+    public String getSunmiboot() {
+        return valor("sunmiboot", "");
+    }
+
     public void setAdb(String caminho) throws IOException {
-        List<String> linhas = Files.readAllLines(arquivo, StandardCharsets.UTF_8);
+        gravarValor("adb", caminho);
+    }
+
+    public void setSunmiboot(String caminho) throws IOException {
+        gravarValor("sunmiboot", caminho);
+    }
+
+    // Troca a linha "chave=..." do config.txt (ou acrescenta no fim), mantendo o resto do arquivo
+    private void gravarValor(String chave, String valor) throws IOException {
+        List<String> linhas = Files.exists(arquivo)
+                ? new ArrayList<>(Files.readAllLines(arquivo, StandardCharsets.UTF_8))
+                : new ArrayList<>();
         boolean trocou = false;
         for (int i = 0; i < linhas.size(); i++) {
-            if (linhas.get(i).replace("\uFEFF", "").trim().startsWith("adb=")) {
-                linhas.set(i, "adb=" + caminho);
+            if (linhas.get(i).replace("\uFEFF", "").trim().startsWith(chave + "=")) {
+                linhas.set(i, chave + "=" + valor);
                 trocou = true;
                 break;
             }
         }
         if (!trocou) {
-            linhas.add("adb=" + caminho);
+            linhas.add(chave + "=" + valor);
         }
+        Files.createDirectories(arquivo.getParent());
         Files.write(arquivo, linhas, StandardCharsets.UTF_8);
-        valores.put("adb", caminho);
+        valores.put(chave, valor);
     }
 }

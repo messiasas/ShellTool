@@ -433,10 +433,18 @@ public class TelaPrincipal extends JFrame{
         abaCadernos.add(painelCentral, BorderLayout.CENTER);
         PainelFiltroLogs painelFiltroLogs = new PainelFiltroLogs(this::plataformaSelecionada,
                 campoHost::getText, campoPorta::getText, campoLogin::getText, configuracao);
+        PainelPrepararTerminais painelPrepararTerminais = new PainelPrepararTerminais(configuracao);
         JTabbedPane abas = new JTabbedPane();
         abas.addTab("Notebooks", abaCadernos);
         abas.addTab("Filter Logs", painelFiltroLogs);
+        abas.addTab("Prepare Terminals", painelPrepararTerminais);
         add(abas, BorderLayout.CENTER);
+
+        // A aba Prepare Terminals não usa a barra de conexão: esconde a barra enquanto ela estiver selecionada
+        abas.addChangeListener(e -> {
+            painelTopo.setVisible(abas.getSelectedComponent() != painelPrepararTerminais);
+            revalidate();
+        });
 
         carregarTestes();
         carregarCadernos();
