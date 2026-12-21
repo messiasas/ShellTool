@@ -41,7 +41,9 @@ public class PreparoTerminalSunmi {
     private static final int ESPERA_ADB_SEG = 120;
     private static final int ESPERA_BOOT_SEG = 120;
     private static final int ESPERA_DESLIGAR_SEG = 60;
-    private static final int ESPERA_SUNMIBOOT_SEG = 90;
+    private static final int ESPERA_SUNMIBOOT_SEG = 180;
+    // Primeiro boot depois da gravação do SO
+    private static final int ESPERA_PRIMEIRO_BOOT_SEG = 3 * 60;
     // Debug no fim: o terminal está terminando o reset/iniciando; o SunmiAuthTool pode ainda não achá-lo
     private static final int TENTATIVAS_DEBUG = 20;
     private static final int INTERVALO_TENTATIVA_SEG = 15;
@@ -80,39 +82,60 @@ public class PreparoTerminalSunmi {
         refreshPedido = true;
     }
 
-    // Devolve true se todas as etapas terminaram
+    // Fluxo completo; devolve true se todas as etapas terminaram
     public boolean executar() {
-        Etapa atual = Etapa.OS;
+        return executar(Etapa.ADB);
+    }
+
+    /* Roda a partir da etapa "inicio" até o fim (botão de play de cada etapa: refazer o que falhou sem repetir tudo).
+    Devolve true se todas as etapas a partir dela terminaram. */
+    public boolean executar(Etapa inicio) {
+        Etapa atual = inicio;
         try {
             // O SO é conferido antes de tudo, para não gastar crédito com um pacote que não vai gravar
-            ScatterSunmiboot scatter = conferirSo();
+            ScatterSunmiboot scatter = inicio.ordinal() <= Etapa.OS.ordinal() ? conferirSo() : null;
             String serial = null;
-            // Já em modo sunmiboot (ex.: gravação anterior interrompida): vai direto para a gravação
-            if (contemSn(new Sunmiboot(caminhoSunmiboot).dispositivos())) {
+            boolean emSunmiboot = inicio.ordinal() <= Etapa.OS.ordinal()
+                    && contemSn(new Sunmiboot(caminhoSunmiboot).dispositivos());
+            if (emSunmiboot) {
+                // Já em modo sunmiboot (ex.: gravação anterior interrompida): vai direto para a gravação
                 ouvinte.log("[OS] Terminal " + sn + " is already in sunmiboot mode: going straight to the OS flash.");
-                ouvinte.etapa(Etapa.ADB, Estado.CONCLUIDA, "Skipped - terminal in sunmiboot mode");
-                ouvinte.etapa(Etapa.ROM_DL, Estado.CONCLUIDA, "Skipped - terminal in sunmiboot mode");
+                for (Etapa e : new Etapa[]{Etapa.ADB, Etapa.ROM_DL}) {
+                    if (e.ordinal() >= inicio.ordinal()) {
+                        ouvinte.etapa(e, Estado.CONCLUIDA, "Skipped - terminal in sunmiboot mode");
+                    }
+                }
             } else {
-                // 1. Terminal no ADB
-                atual = Etapa.ADB;
-                serial = esperarAdbEBoot(Etapa.ADB);
-                ouvinte.etapa(Etapa.ADB, Estado.CONCLUIDA, "Terminal recognized (" + serial + ")");
+                // 1. Terminal no ADB. Começando mais adiante (OS ou reset), o terminal também precisa estar no ADB.
+                if (inicio.ordinal() <= Etapa.OS.ordinal() || inicio == Etapa.RESET) {
+                    atual = inicio == Etapa.ADB ? Etapa.ADB : inicio;
+                    serial = acharNoAdb(atual);
+                    if (inicio == Etapa.ADB) {
+                        ouvinte.etapa(Etapa.ADB, Estado.CONCLUIDA, "Terminal recognized (" + serial + ")");
+                    }
+                }
 
                 // 2. ROM download: se der erro, segue para a instalação do SO mesmo assim
-                atual = Etapa.ROM_DL;
-                try {
-                    etapaRomDl();
-                } catch (FalhaEtapa | IOException e) {
-                    ouvinte.log("[ROM] WARNING: " + e.getMessage() + " Continuing to the OS installation.");
-                    ouvinte.etapa(Etapa.ROM_DL, Estado.AVISO, "Not authorized - continuing to the OS installation");
+                if (inicio.ordinal() <= Etapa.ROM_DL.ordinal()) {
+                    atual = Etapa.ROM_DL;
+                    try {
+                        etapaRomDl();
+                    } catch (FalhaEtapa | IOException e) {
+                        ouvinte.log("[ROM] WARNING: " + e.getMessage() + " Continuing to the OS installation.");
+                        ouvinte.etapa(Etapa.ROM_DL, Estado.AVISO, "Not authorized - continuing to the OS installation");
+                    }
                 }
             }
             // 3. SO
-            atual = Etapa.OS;
-            serial = etapaSo(serial, scatter);
+            if (inicio.ordinal() <= Etapa.OS.ordinal()) {
+                atual = Etapa.OS;
+                serial = etapaSo(serial, scatter);
+            }
             // 4. Factory reset
-            atual = Etapa.RESET;
-            etapaReset(serial);
+            if (inicio.ordinal() <= Etapa.RESET.ordinal()) {
+                atual = Etapa.RESET;
+                etapaReset(serial);
+            }
             // 5. Debug (só pacote Debug)
             atual = Etapa.DEBUG;
             etapaDebugFinal();
@@ -176,20 +199,50 @@ public class PreparoTerminalSunmi {
         }
     }
 
-    // Do Auth de um tipo; o cancelamento fica desligado enquanto isso (o crédito é gasto no Do Auth)
-    private SunmiAuthTool.Resposta autorizar(Etapa etapa, SunmiAuthTool.Tipo tipo, String prefixo) throws IOException {
+    /* Do Auth de um tipo; o cancelamento fica desligado enquanto isso (o crédito é gasto no Do Auth).
+    O SunmiAuthTool fala com o terminal pelo próprio servidor ADB (sunmitool, porta 5036). Dois servidores ADB não
+    usam o mesmo terminal ao mesmo tempo: o do ShellTool é parado antes, e o do SunmiAuthTool solta o terminal depois. */
+    private SunmiAuthTool.Resposta autorizar(Etapa etapa, SunmiAuthTool.Tipo tipo, String prefixo)
+            throws IOException, InterruptedException {
         ouvinte.cancelavel(false);
         ouvinte.etapa(etapa, Estado.ANDAMENTO, "Authorizing " + tipo + "...");
         SunmiAuthTool.Resposta r;
         try {
+            adb.rodar(15, "kill-server");
             r = authTool.autorizar(tipo);
         } finally {
+            devolverTerminalAoShellTool(prefixo);
             ouvinte.cancelavel(true);
         }
         for (String linha : r.linhas) {
             ouvinte.log(prefixo + " " + linha);
         }
         return r;
+    }
+
+    // Porta do servidor ADB que o SunmiAuthTool sobe (sunmitool.exe)
+    private static final int PORTA_ADB_AUTHTOOL = 5036;
+
+    // Pede ao servidor ADB do SunmiAuthTool para soltar o terminal (kill-server pelo próprio sunmitool) e sobe o do ShellTool
+    private void devolverTerminalAoShellTool(String prefixo) throws IOException, InterruptedException {
+        List<String> sunmitools = ProcessHandle.allProcesses()
+                .map(p -> p.info().command().orElse(""))
+                .filter(c -> c.toLowerCase(java.util.Locale.ROOT).endsWith("\\sunmitool.exe"))
+                .distinct()
+                .collect(java.util.stream.Collectors.toList());
+        for (String exe : sunmitools) {
+            try {
+                Process p = new ProcessBuilder(exe, "-P", String.valueOf(PORTA_ADB_AUTHTOOL), "kill-server")
+                        .redirectErrorStream(true).start();
+                p.getInputStream().readAllBytes();
+                p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS);
+                ouvinte.log(prefixo + " SunmiAuthTool's ADB server released the terminal.");
+            } catch (IOException e) {
+                ouvinte.log(prefixo + " Could not stop SunmiAuthTool's ADB server: " + e.getMessage());
+            }
+        }
+        adb.rodar(15, "start-server");
+        Thread.sleep(2000);
     }
 
     // Porta "MediaTek USB VCOM": o SunmiAuthTool fala com o terminal por ela (some no modo USB "transferência de arquivos")
@@ -330,6 +383,14 @@ public class PreparoTerminalSunmi {
 
     // ------------------------------------ 1. ADB ------------------------------------
 
+    // Terminal no ADB do ShellTool com o boot completo (o servidor ADB do SunmiAuthTool pode estar com ele: pede para soltar)
+    private String acharNoAdb(Etapa etapa) throws IOException, InterruptedException, FalhaEtapa {
+        if (procurarNoAdb() == null && contemSn(DetectorSns.snsUsb())) {
+            devolverTerminalAoShellTool("[ADB]");
+        }
+        return esperarAdbEBoot(etapa);
+    }
+
     /* Espera o terminal com o SN voltar no adb e terminar o boot; os avisos vão para a linha "etapa" da tela.
     Devolve o serial do adb. */
     private String esperarAdbEBoot(Etapa etapa) throws IOException, InterruptedException, FalhaEtapa {
@@ -424,7 +485,11 @@ public class PreparoTerminalSunmi {
         if (serial != null) {
             ouvinte.etapa(Etapa.OS, Estado.ANDAMENTO, "Rebooting into sunmiboot mode...");
             ouvinte.log("[OS] Rebooting " + sn + " into sunmiboot mode...");
-            adb.rodar(30, "-s", serial, "reboot", "bootloader");
+            // Confere que o comando chegou ao terminal (ex.: preso em outro servidor ADB = "device not found")
+            String saida = adb.rodar(30, "-s", serial, "reboot", "bootloader");
+            if (saida.toLowerCase(java.util.Locale.ROOT).matches("(?s).*(error|not found|offline|unauthorized).*")) {
+                throw new FalhaEtapa("\"adb reboot bootloader\" failed: " + saida.trim() + ". Nothing was written.");
+            }
         }
         esperarSunmiboot(sunmiboot, serial != null);
 
@@ -469,7 +534,18 @@ public class PreparoTerminalSunmi {
         }
         ouvinte.log("[OS] " + scatter.getNomeSo() + " flashed. Waiting for the terminal to boot...");
 
-        String novoSerial = esperarAdbEBoot(Etapa.OS);
+        // O primeiro boot depois da gravação é demorado: espera fixa antes de procurar o terminal no ADB
+        ouvinte.log("[OS] First boot after the flash takes a while: waiting " + (ESPERA_PRIMEIRO_BOOT_SEG / 60) + " min...");
+        long fimEspera = System.currentTimeMillis() + ESPERA_PRIMEIRO_BOOT_SEG * 1000L;
+        long restante;
+        while ((restante = fimEspera - System.currentTimeMillis()) > 0) {
+            long seg = (restante + 999) / 1000;
+            ouvinte.etapa(Etapa.OS, Estado.ANDAMENTO, String.format("Flashed - first boot, waiting %d:%02d...", seg / 60, seg % 60));
+            conferirCancelamento();
+            Thread.sleep(Math.min(1000, restante));
+        }
+
+        String novoSerial = acharNoAdb(Etapa.OS);
         ouvinte.etapa(Etapa.OS, Estado.CONCLUIDA, "OS installed: " + scatter.getNomeSo());
         return novoSerial;
     }
@@ -491,8 +567,8 @@ public class PreparoTerminalSunmi {
                     saiuDoAdb = true;
                 } else if (saiuDoAdb) {
                     ouvinte.aguardandoRefresh(false);
-                    throw new FalhaEtapa("The terminal rebooted into Android instead of sunmiboot mode: ROM download is "
-                            + "not enabled on it (EN_ROM_DL authorization needed). Nothing was written.");
+                    throw new FalhaEtapa("The terminal rebooted into Android instead of sunmiboot mode. "
+                            + "Nothing was written.");
                 } else if (System.currentTimeMillis() - inicio > ESPERA_DESLIGAR_SEG * 1000L) {
                     throw new FalhaEtapa("The terminal did not reboot after \"adb reboot bootloader\". Nothing was written.");
                 }

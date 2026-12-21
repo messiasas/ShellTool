@@ -758,7 +758,8 @@ public class TelaPrincipal extends JFrame{
         return coletor.emAndamento() || adbEmAndamento;
     }
 
-    private static void aplicarEstiloTerminal(JTextArea area) {
+    // Fundo preto e letras brancas; usado também pelo Output do Prepare Terminals
+    static void aplicarEstiloTerminal(JTextArea area) {
         area.setBackground(Color.BLACK);
         area.setForeground(Color.WHITE);
         area.setCaretColor(Color.WHITE);

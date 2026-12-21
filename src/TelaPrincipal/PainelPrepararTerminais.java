@@ -50,6 +50,8 @@ public class PainelPrepararTerminais extends JPanel {
     private final JButton botaoRefresh = new JButton("Refresh");
     private final Map<Etapa, JLabel> iconesEtapa = new EnumMap<>(Etapa.class);
     private final Map<Etapa, JLabel> detalhesEtapa = new EnumMap<>(Etapa.class);
+    // Play de cada etapa: roda dela até o fim, sem refazer as anteriores
+    private final Map<Etapa, JButton> botoesPlay = new EnumMap<>(Etapa.class);
     private volatile PreparoTerminalSunmi preparoAtual;
 
     // Aba "Package": formulário
@@ -72,7 +74,8 @@ public class PainelPrepararTerminais extends JPanel {
         setBorder(BorderFactory.createEmptyBorder(8, 10, 10, 10));
 
         areaSaida.setEditable(false);
-        areaSaida.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
+        areaSaida.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
+        TelaPrincipal.aplicarEstiloTerminal(areaSaida);
         JScrollPane scrollSaida = new JScrollPane(areaSaida);
         scrollSaida.setBorder(BorderFactory.createTitledBorder("Output"));
 
@@ -99,7 +102,7 @@ public class PainelPrepararTerminais extends JPanel {
         add(divisao, BorderLayout.CENTER);
 
         carregarPacotes();
-        limparEtapas();
+        limparEtapas(Etapa.ADB);
     }
 
     // ------------------------------- lado esquerdo: terminal e etapas -------------------------------
@@ -171,21 +174,30 @@ public class PainelPrepararTerminais extends JPanel {
         String[] nomes = {"1. Terminal on ADB", "2. ROM download", "3. Install OS", "4. Factory reset", "5. Debug"};
         Etapa[] etapas = Etapa.values();
         for (int i = 0; i < etapas.length; i++) {
+            Etapa etapa = etapas[i];
+            JButton play = new JButton(new IconePlay());
+            play.setMargin(new Insets(1, 3, 1, 3));
+            play.setFocusable(false);
+            play.setToolTipText("Run from \"" + nomes[i].substring(3) + "\" to the end, without repeating the previous steps.");
+            play.addActionListener(e -> iniciar(etapa));
+            botoesPlay.put(etapa, play);
             JLabel icone = new JLabel();
             JLabel nome = new JLabel(nomes[i]);
             nome.setFont(nome.getFont().deriveFont(Font.BOLD));
             JLabel detalhe = new JLabel(" ");
             detalhe.setForeground(new Color(80, 80, 80));
-            iconesEtapa.put(etapas[i], icone);
-            detalhesEtapa.put(etapas[i], detalhe);
+            iconesEtapa.put(etapa, icone);
+            detalhesEtapa.put(etapa, detalhe);
 
             g.gridy = i;
             g.gridx = 0;
             g.weightx = 0;
-            painel.add(icone, g);
+            painel.add(play, g);
             g.gridx = 1;
-            painel.add(nome, g);
+            painel.add(icone, g);
             g.gridx = 2;
+            painel.add(nome, g);
+            g.gridx = 3;
             g.weightx = 1;
             g.fill = GridBagConstraints.HORIZONTAL;
             painel.add(detalhe, g);
@@ -194,9 +206,34 @@ public class PainelPrepararTerminais extends JPanel {
         return painel;
     }
 
-    private void limparEtapas() {
+    // Limpa a etapa "inicio" e as seguintes; as anteriores mantêm o resultado da execução passada
+    private void limparEtapas(Etapa inicio) {
         for (Etapa e : Etapa.values()) {
-            mostrarEtapa(e, Estado.PENDENTE, " ");
+            if (e.ordinal() >= inicio.ordinal()) {
+                mostrarEtapa(e, Estado.PENDENTE, " ");
+            }
+        }
+    }
+
+    // Triângulo verde pequeno dos botões de play
+    private static class IconePlay implements Icon {
+        @Override
+        public void paintIcon(Component c, Graphics g, int x, int y) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setColor(c.isEnabled() ? new Color(46, 140, 70) : new Color(170, 170, 170));
+            g2.fillPolygon(new int[]{x + 2, x + 2, x + 10}, new int[]{y + 1, y + 11, y + 6}, 3);
+            g2.dispose();
+        }
+
+        @Override
+        public int getIconWidth() {
+            return 12;
+        }
+
+        @Override
+        public int getIconHeight() {
+            return 12;
         }
     }
 
@@ -213,6 +250,10 @@ public class PainelPrepararTerminais extends JPanel {
     }
 
     private void iniciar() {
+        iniciar(Etapa.ADB);
+    }
+
+    private void iniciar(Etapa inicio) {
         if (preparoAtual != null) {
             return;
         }
@@ -231,11 +272,12 @@ public class PainelPrepararTerminais extends JPanel {
             return;
         }
 
-        limparEtapas();
+        limparEtapas(inicio);
         if (areaSaida.getDocument().getLength() > 0) {
             areaSaida.append("\n");
         }
-        log("=== Prepare terminal " + sn + " | package " + pacote.getNome() + " (" + pacote.getModo() + ") ===");
+        log("=== Prepare terminal " + sn + " | package " + pacote.getNome() + " (" + pacote.getModo() + ")"
+                + (inicio == Etapa.ADB ? "" : " | from step " + (inicio.ordinal() + 1)) + " ===");
 
         String adb = LocalizadorAdb.resolver(configuracao.getAdb());
         String sunmiboot = Sunmiboot.localizar(configuracao.getSunmiboot());
@@ -253,7 +295,7 @@ public class PainelPrepararTerminais extends JPanel {
         labelEstado.setText("Running...");
 
         Thread t = new Thread(() -> {
-            boolean ok = preparo.executar();
+            boolean ok = preparo.executar(inicio);
             SwingUtilities.invokeLater(() -> {
                 preparoAtual = null;
                 emExecucao(false);
@@ -334,6 +376,9 @@ public class PainelPrepararTerminais extends JPanel {
 
     private void emExecucao(boolean rodando) {
         botaoIniciar.setEnabled(!rodando);
+        for (JButton play : botoesPlay.values()) {
+            play.setEnabled(!rodando);
+        }
         botaoCancelar.setEnabled(rodando);
         boxSn.setEnabled(!rodando);
         botaoDetectar.setEnabled(!rodando);
