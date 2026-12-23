@@ -1,6 +1,7 @@
 package conexao;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -14,11 +15,12 @@ import java.util.List;
    4. Factory reset: FactoryTool do início ao fim.
    5. Debug (só pacote Debug): espera o terminal voltar no USB depois do reset, autoriza APP_DEBUG e clica
       em Sim; o terminal reinicia. Concluída quando o SN sai do USB.
+   6. Aplicação (se o pacote tiver .apk): espera o terminal voltar no ADB em debug e roda "adb install".
    Antes de cada Do Auth o ShellTool confere que o SN é o único terminal no USB e que a porta MediaTek VCOM
    (por onde o SunmiAuthTool fala com o terminal) existe. */
 public class PreparoTerminalSunmi {
 
-    public enum Etapa { ADB, ROM_DL, OS, RESET, DEBUG }
+    public enum Etapa { ADB, ROM_DL, OS, RESET, DEBUG, APP }
 
     public enum Estado { PENDENTE, ANDAMENTO, CONCLUIDA, AVISO, FALHA }
 
@@ -50,12 +52,17 @@ public class PreparoTerminalSunmi {
     private static final int ESPERA_VOLTAR_USB_SEG = 15 * 60;
     // Por partição; o super.img passa de 1,5 GB
     private static final int TIMEOUT_FLASH_SEG = 30 * 60;
+    // Reinício depois do APP_DEBUG, até o terminal reaparecer no USB
+    private static final int ESPERA_REINICIO_DEBUG_SEG = 3 * 60;
+    private static final int TIMEOUT_INSTALAR_SEG = 5 * 60;
+    private static final int TENTATIVAS_INSTALAR = 3;
 
     private final ConexaoAdb adb;
     private final String caminhoSunmiboot;
     private final String sn;
     private final Path arquivoScatter;
     private final boolean modoDebug;
+    private final Path arquivoApp;
     private final Ouvinte ouvinte;
     private final SunmiAuthTool authTool = new SunmiAuthTool();
 
@@ -63,14 +70,16 @@ public class PreparoTerminalSunmi {
     private volatile boolean refreshPedido;
 
     /* caminhoSunmiboot: null se o sunmiboot.exe não foi encontrado (a execução para antes de começar).
-    modoDebug: modo do pacote; só o pacote Debug faz a etapa 5 (o terminal termina em debug). */
+    modoDebug: modo do pacote; só o pacote Debug faz a etapa 5 (o terminal termina em debug).
+    arquivoApp: .apk instalado no fim; null se o pacote não tem aplicação. */
     public PreparoTerminalSunmi(String adb, String caminhoSunmiboot, String sn, Path arquivoScatter,
-                                boolean modoDebug, Ouvinte ouvinte) {
+                                boolean modoDebug, Path arquivoApp, Ouvinte ouvinte) {
         this.adb = new ConexaoAdb(adb);
         this.caminhoSunmiboot = caminhoSunmiboot;
         this.sn = sn.trim();
         this.arquivoScatter = arquivoScatter;
         this.modoDebug = modoDebug;
+        this.arquivoApp = arquivoApp;
         this.ouvinte = ouvinte;
     }
 
@@ -94,6 +103,9 @@ public class PreparoTerminalSunmi {
         try {
             // O SO é conferido antes de tudo, para não gastar crédito com um pacote que não vai gravar
             ScatterSunmiboot scatter = inicio.ordinal() <= Etapa.OS.ordinal() ? conferirSo() : null;
+            if (arquivoApp != null && !Files.isRegularFile(arquivoApp)) {
+                throw new FalhaEtapa("Application file not found: " + arquivoApp + ". Nothing was done.");
+            }
             String serial = null;
             boolean emSunmiboot = inicio.ordinal() <= Etapa.OS.ordinal()
                     && contemSn(new Sunmiboot(caminhoSunmiboot).dispositivos());
@@ -137,8 +149,13 @@ public class PreparoTerminalSunmi {
                 etapaReset(serial);
             }
             // 5. Debug (só pacote Debug)
-            atual = Etapa.DEBUG;
-            etapaDebugFinal();
+            if (inicio.ordinal() <= Etapa.DEBUG.ordinal()) {
+                atual = Etapa.DEBUG;
+                etapaDebugFinal();
+            }
+            // 6. Aplicação
+            atual = Etapa.APP;
+            etapaApp(inicio);
             return true;
         } catch (InterruptedException e) {
             ouvinte.etapa(atual, Estado.FALHA, "Cancelled");
@@ -325,6 +342,80 @@ public class PreparoTerminalSunmi {
         }
         ouvinte.log("[DEBUG] Shutdown was not detected within " + ESPERA_DESLIGAR_SEG + " s; continuing.");
         ouvinte.etapa(Etapa.DEBUG, Estado.AVISO, "Authorized - shutdown not detected");
+    }
+
+    // ------------------------------------ 6. aplicação ------------------------------------
+
+    /* Instala o .apk do pacote pelo ADB. O pacote Release termina sem ADB depois do reset, então não dá para
+    instalar; só tenta se o usuário começou por esta etapa. */
+    private void etapaApp(Etapa inicio) throws IOException, InterruptedException, FalhaEtapa {
+        if (arquivoApp == null) {
+            ouvinte.log("[APP] No application in the package.");
+            ouvinte.etapa(Etapa.APP, Estado.CONCLUIDA, "Not needed (no application in the package)");
+            return;
+        }
+        String nome = arquivoApp.getFileName().toString();
+        if (!modoDebug && inicio != Etapa.APP) {
+            ouvinte.log("[APP] WARNING: Release package: the terminal has no ADB after the reset. "
+                    + nome + " was NOT installed.");
+            ouvinte.etapa(Etapa.APP, Estado.AVISO, "Not installed - Release package has no ADB");
+            return;
+        }
+
+        String saida = "";
+        for (int tentativa = 1; tentativa <= TENTATIVAS_INSTALAR; tentativa++) {
+            esperarReinicioDebug();
+            String serial = acharNoAdb(Etapa.APP);
+
+            ouvinte.log("[APP] Installing " + nome + "...");
+            ouvinte.etapa(Etapa.APP, Estado.ANDAMENTO, "Installing " + nome + "...");
+            // -r: troca a versão já instalada; -t: aceita .apk de teste (testOnly)
+            ouvinte.cancelavel(false);
+            try {
+                saida = adb.rodar(TIMEOUT_INSTALAR_SEG, "-s", serial, "install", "-r", "-t",
+                        arquivoApp.toAbsolutePath().toString());
+            } finally {
+                ouvinte.cancelavel(true);
+            }
+            for (String linha : saida.split("\n")) {
+                if (!linha.isBlank()) {
+                    ouvinte.log("[APP]   " + linha.trim());
+                }
+            }
+            if (saida.lines().anyMatch(l -> l.trim().equals("Success"))) {
+                ouvinte.log("[APP] " + nome + " installed.");
+                ouvinte.etapa(Etapa.APP, Estado.CONCLUIDA, "Installed: " + nome);
+                return;
+            }
+            // Recusa do Android (INSTALL_FAILED_..., INSTALL_PARSE_FAILED_...) ou timeout: repetir não resolve
+            if (saida.isBlank() || saida.contains("INSTALL_")) {
+                break;
+            }
+            // Terminal caiu do ADB ou ainda subindo os serviços
+            if (tentativa < TENTATIVAS_INSTALAR) {
+                ouvinte.log("[APP] Trying again (" + (tentativa + 1) + "/" + TENTATIVAS_INSTALAR + ")...");
+                dormir(10000);
+            }
+        }
+        throw new FalhaEtapa("Could not install " + nome + ": "
+                + (saida.isBlank() ? "no answer from adb (timeout)" : saida.substring(saida.lastIndexOf('\n') + 1).trim()));
+    }
+
+    /* Espera o terminal reaparecer no USB ou no ADB. Só depois disso o acharNoAdb consegue tirar o terminal do
+    servidor ADB do SunmiAuthTool, se ele o pegar primeiro. */
+    private void esperarReinicioDebug() throws IOException, InterruptedException {
+        ouvinte.etapa(Etapa.APP, Estado.ANDAMENTO, "Waiting for the terminal to restart...");
+        long fim = System.currentTimeMillis() + ESPERA_REINICIO_DEBUG_SEG * 1000L;
+        while (System.currentTimeMillis() < fim) {
+            if (procurarNoAdb() != null) {
+                return;
+            }
+            if (contemSn(DetectorSns.snsUsb())) {
+                dormir(10000); // tempo para o ADB subir
+                return;
+            }
+            dormir(2000);
+        }
     }
 
     // Espera o SN no USB com a porta MediaTek VCOM (o terminal ligou depois do reset); +10 s para ele assentar

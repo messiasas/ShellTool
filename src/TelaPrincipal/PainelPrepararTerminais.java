@@ -124,7 +124,7 @@ public class PainelPrepararTerminais extends JPanel {
         boxPacote.setToolTipText("Package created in the Package tab.");
         linha.add(boxPacote);
         linha.add(Box.createHorizontalStrut(12));
-        botaoIniciar.setToolTipText("Terminal on ADB -> EN_ROM_DL -> install OS -> factory reset -> APP_DEBUG (Debug packages).");
+        botaoIniciar.setToolTipText("Terminal on ADB -> EN_ROM_DL -> install OS -> factory reset -> APP_DEBUG (Debug packages) -> install application.");
         botaoIniciar.addActionListener(e -> iniciar());
         linha.add(botaoIniciar);
         linha.add(Box.createHorizontalStrut(8));
@@ -171,7 +171,8 @@ public class PainelPrepararTerminais extends JPanel {
         g.anchor = GridBagConstraints.WEST;
         g.insets = new Insets(3, 0, 3, 8);
 
-        String[] nomes = {"1. Terminal on ADB", "2. ROM download", "3. Install OS", "4. Factory reset", "5. Debug"};
+        String[] nomes = {"1. Terminal on ADB", "2. ROM download", "3. Install OS", "4. Factory reset", "5. Debug",
+                "6. Install application"};
         Etapa[] etapas = Etapa.values();
         for (int i = 0; i < etapas.length; i++) {
             Etapa etapa = etapas[i];
@@ -289,7 +290,8 @@ public class PainelPrepararTerminais extends JPanel {
             }
         }
         PreparoTerminalSunmi preparo = new PreparoTerminalSunmi(adb, sunmiboot, sn,
-                Paths.get(pacote.getArquivoOs()), pacote.isDebug(), new OuvinteTela());
+                Paths.get(pacote.getArquivoOs()), pacote.isDebug(),
+                pacote.getArquivoApp().isBlank() ? null : Paths.get(pacote.getArquivoApp()), new OuvinteTela());
         preparoAtual = preparo;
         emExecucao(true);
         labelEstado.setText("Running...");
@@ -499,7 +501,7 @@ public class PainelPrepararTerminais extends JPanel {
 
         // Aplicação instalada no fim do processo
         g.gridy++;
-        painel.add(new JLabel("Application to install at the end (.apk, optional):"), g);
+        painel.add(new JLabel("Application to install at the end (.apk, optional, Debug only):"), g);
         g.gridy++;
         g.insets = new Insets(0, 0, 4, 0);
         painel.add(linhaArquivo(campoApp, "Application (.apk)", "apk"), g);

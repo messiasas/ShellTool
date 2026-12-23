@@ -242,7 +242,12 @@ public class TelaPrincipal extends JFrame{
         painelConexao.add(cartaoAndroid, Plataforma.ANDROID.name());
         painelTopo.add(painelConexao);
 
-        add(painelTopo, BorderLayout.NORTH);
+        // Cartão vazio no lugar da barra: o CardLayout mantém a altura, então o espaço não some ao trocar de aba
+        CardLayout cartoesTopo = new CardLayout();
+        JPanel espacoTopo = new JPanel(cartoesTopo);
+        espacoTopo.add(painelTopo, "conexao");
+        espacoTopo.add(new JPanel(), "vazio");
+        add(espacoTopo, BorderLayout.NORTH);
 
         modeloLista = new DefaultListModel<>();
         listaComandos = new JList<>(modeloLista);
@@ -440,11 +445,10 @@ public class TelaPrincipal extends JFrame{
         abas.addTab("Prepare Terminals", painelPrepararTerminais);
         add(abas, BorderLayout.CENTER);
 
-        // A aba Prepare Terminals não usa a barra de conexão: esconde a barra enquanto ela estiver selecionada
-        abas.addChangeListener(e -> {
-            painelTopo.setVisible(abas.getSelectedComponent() != painelPrepararTerminais);
-            revalidate();
-        });
+        // A aba Prepare Terminals não usa a barra de conexão: esconde o conteúdo da barra (o espaço
+        // continua lá) enquanto ela estiver selecionada
+        abas.addChangeListener(e -> cartoesTopo.show(espacoTopo,
+                abas.getSelectedComponent() == painelPrepararTerminais ? "vazio" : "conexao"));
 
         carregarTestes();
         carregarCadernos();
